@@ -62,9 +62,11 @@ struct SettingsView: View {
                     case .accounts:
                         AccountsSettingsTab(store: store, navigation: navigation)
                     case .import:
-                        ImportSettingsTab(store: store)
+                        ImportSettingsTab(store: store, navigation: navigation)
+                    case .export:
+                        ExportSettingsTab(store: store, navigation: navigation)
                     case .general:
-                        GeneralSettingsTab(store: store)
+                        GeneralSettingsTab(store: store, navigation: navigation)
                     case .about:
                         AboutSettingsTab()
                     }

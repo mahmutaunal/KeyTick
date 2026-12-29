@@ -11,8 +11,8 @@ public enum AppBranding {
     public static let appName = "KeyTick"
     public static let studioName = "AlpWare Studio"
     public static let bundleIdentifier = "com.alpwarestudio.KeyTick"
-    public static let version = "1.0.0"
-    public static let build = "1"
+    public static let version = "1.1.0"
+    public static let build = "2"
     public static let copyright = "© 2026 AlpWare Studio"
     public static let keychainService = "com.alpwarestudio.KeyTick.vault"
     public static let keychainAccount = "totp-secrets-v1"
@@ -50,6 +50,48 @@ public enum OTPAlgorithm: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+/// User-defined section used to organize accounts ("İş", "Kişisel"…).
+public struct OTPGroup: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public static let colorCount = 8
+
+    public let id: UUID
+    public var name: String
+    /// Index into the shared accent palette (0..<colorCount).
+    public var colorIndex: Int
+    public var sortOrder: Int
+    public var isCollapsed: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        colorIndex: Int = 0,
+        sortOrder: Int = 0,
+        isCollapsed: Bool = false
+    ) {
+        self.id = id
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.colorIndex = max(0, colorIndex) % Self.colorCount
+        self.sortOrder = sortOrder
+        self.isCollapsed = isCollapsed
+    }
+}
+
+/// One visual section of the account list, in display order.
+public struct AccountSection: Identifiable, Equatable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case pinned
+        case group(UUID)
+        case ungrouped
+    }
+
+    public let kind: Kind
+    public let title: String
+    public let group: OTPGroup?
+    public let accounts: [OTPAccount]
+
+    public var id: Kind { kind }
+}
+
 /// Non-secret metadata stored in Application Support.
 /// The Base32/raw secret bytes are stored strictly in macOS Keychain.
 public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
@@ -62,6 +104,9 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
     public var isPinned: Bool
     public var sortOrder: Int
     public var createdAt: Date
+    /// Optional user-chosen title. Never replaces `issuer`, so exports stay compatible.
+    public var customTitle: String?
+    public var groupID: UUID?
 
     public init(
         id: UUID = UUID(),
@@ -72,7 +117,9 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
         period: Int = 30,
         isPinned: Bool = false,
         sortOrder: Int = 0,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        customTitle: String? = nil,
+        groupID: UUID? = nil
     ) {
         self.id = id
         self.issuer = issuer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,9 +130,24 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.isPinned = isPinned
         self.sortOrder = sortOrder
         self.createdAt = createdAt
+        self.customTitle = Self.normalizedTitle(customTitle)
+        self.groupID = groupID
+    }
+
+    public static func normalizedTitle(_ raw: String?) -> String? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     public var displayTitle: String {
+        if let customTitle = Self.normalizedTitle(customTitle) {
+            return customTitle
+        }
+        return serviceTitle
+    }
+
+    /// Issuer-based title, ignoring any custom title.
+    public var serviceTitle: String {
         if !issuer.isEmpty {
             return issuer
         }
@@ -96,6 +158,15 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
     }
 
     public var displaySubtitle: String? {
+        if let customTitle = Self.normalizedTitle(customTitle) {
+            var parts: [String] = []
+            for part in [issuer, accountName] where !part.isEmpty
+                && part.caseInsensitiveCompare(customTitle) != .orderedSame
+                && !parts.contains(where: { $0.caseInsensitiveCompare(part) == .orderedSame }) {
+                parts.append(part)
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
         guard !issuer.isEmpty, !accountName.isEmpty else { return nil }
         if issuer.caseInsensitiveCompare(accountName) == .orderedSame {
             return nil
@@ -113,7 +184,7 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     /// Deterministic color hue bucket (0..<8) derived from the issuer name.
     public var accentBucket: Int {
-        let normalized = displayTitle.lowercased()
+        let normalized = serviceTitle.lowercased()
         var hash: UInt64 = 5381
         for byte in normalized.utf8 {
             hash = ((hash << 5) &+ hash) &+ UInt64(byte)
@@ -121,13 +192,13 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
         return Int(hash % 8)
     }
 
-    public func matches(query: String) -> Bool {
+    public func matches(query: String, groupName: String? = nil) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
         let tokens = trimmed
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
             .split(whereSeparator: { $0.isWhitespace })
-        let haystack = "\(issuer) \(accountName)"
+        let haystack = "\(customTitle ?? "") \(issuer) \(accountName) \(groupName ?? "")"
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
         return tokens.allSatisfy { haystack.contains($0) }
     }
@@ -159,6 +230,11 @@ public struct ImportedOTPEntry: Identifiable, Equatable, Sendable {
     public var sourceLabel: String
     public var status: Status
     public var isSelected: Bool
+    // Organization details, only present when restoring a KeyTick backup.
+    public var customTitle: String?
+    public var groupName: String?
+    public var groupColorIndex: Int?
+    public var isPinned: Bool
 
     public init(
         id: UUID = UUID(),
@@ -170,7 +246,11 @@ public struct ImportedOTPEntry: Identifiable, Equatable, Sendable {
         period: Int = 30,
         sourceLabel: String = "",
         status: Status = .ready,
-        isSelected: Bool = true
+        isSelected: Bool = true,
+        customTitle: String? = nil,
+        groupName: String? = nil,
+        groupColorIndex: Int? = nil,
+        isPinned: Bool = false
     ) {
         self.id = id
         self.issuer = issuer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -182,23 +262,34 @@ public struct ImportedOTPEntry: Identifiable, Equatable, Sendable {
         self.sourceLabel = sourceLabel
         self.status = status
         self.isSelected = isSelected
+        self.customTitle = OTPAccount.normalizedTitle(customTitle)
+        self.groupName = OTPAccount.normalizedTitle(groupName)
+        self.groupColorIndex = groupColorIndex
+        self.isPinned = isPinned
+    }
+
+    public var signature: DuplicateSignature {
+        DuplicateSignature(secretBase32: secretBase32, issuer: issuer, accountName: accountName)
     }
 
     public var displayTitle: String {
+        if let customTitle { return customTitle }
         if !issuer.isEmpty { return issuer }
         if !accountName.isEmpty { return accountName }
         return "Bilinmeyen Servis"
     }
 
-    public func toAccount(sortOrder: Int = 0) -> OTPAccount {
+    public func toAccount(sortOrder: Int = 0, groupID: UUID? = nil) -> OTPAccount {
         OTPAccount(
             issuer: issuer.isEmpty ? accountName : issuer,
             accountName: issuer.isEmpty ? "" : accountName,
             algorithm: algorithm,
             digits: digits,
             period: period,
-            isPinned: false,
-            sortOrder: sortOrder
+            isPinned: isPinned,
+            sortOrder: sortOrder,
+            customTitle: customTitle,
+            groupID: groupID
         )
     }
 }
@@ -243,6 +334,8 @@ public struct DuplicateSignature: Hashable, Sendable {
     public init(secretBase32: String, issuer: String, accountName: String) {
         self.normalizedSecret = Base32.normalize(secretBase32)
         self.normalizedIssuer = issuer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        self.normalizedAccount = accountName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Some apps repeat the issuer as the account name when no account is set.
+        let account = accountName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.normalizedAccount = account == normalizedIssuer ? "" : account
     }
 }

@@ -27,18 +27,25 @@ struct AccountEditorSheet: View {
         }
     }
 
+    struct Draft {
+        var customTitle = ""
+        var issuer = ""
+        var accountName = ""
+        var secretBase32 = ""
+        var groupID: UUID?
+        var algorithm: OTPAlgorithm = .sha1
+        var digits = 6
+        var period = 30
+    }
+
     let mode: Mode
-    let onSave: (
-        _ issuer: String,
-        _ accountName: String,
-        _ secretBase32: String,
-        _ algorithm: OTPAlgorithm,
-        _ digits: Int,
-        _ period: Int
-    ) throws -> Void
+    let groups: [OTPGroup]
+    let onSave: (Draft) throws -> Void
 
     @Environment(\.dismiss) private var dismiss
 
+    @State private var customTitle: String = ""
+    @State private var groupID: UUID?
     @State private var issuer: String = ""
     @State private var accountName: String = ""
     @State private var secretInput: String = ""
@@ -49,11 +56,15 @@ struct AccountEditorSheet: View {
 
     init(
         mode: Mode,
-        onSave: @escaping (String, String, String, OTPAlgorithm, Int, Int) throws -> Void
+        groups: [OTPGroup],
+        onSave: @escaping (Draft) throws -> Void
     ) {
         self.mode = mode
+        self.groups = groups
         self.onSave = onSave
         if case .edit(let account) = mode {
+            _customTitle = State(initialValue: account.customTitle ?? "")
+            _groupID = State(initialValue: groups.contains { $0.id == account.groupID } ? account.groupID : nil)
             _issuer = State(initialValue: account.issuer)
             _accountName = State(initialValue: account.accountName)
             _algorithm = State(initialValue: account.algorithm)
@@ -96,6 +107,13 @@ struct AccountEditorSheet: View {
                     .font(.title3.weight(.bold))
 
                 Form {
+                    TextField("Başlık", text: $customTitle, prompt: Text(issuer.isEmpty ? "İsteğe bağlı" : issuer))
+                    Picker("Grup", selection: $groupID) {
+                        Text("Yok").tag(UUID?.none)
+                        ForEach(groups) { group in
+                            Text(group.name).tag(Optional(group.id))
+                        }
+                    }
                     TextField("Servis Adı (ör. GitHub, Google)", text: $issuer)
                     TextField("Hesap / E-posta (opsiyonel)", text: $accountName)
 
@@ -178,12 +196,16 @@ struct AccountEditorSheet: View {
         errorMessage = nil
         do {
             try onSave(
-                issuer.trimmingCharacters(in: .whitespacesAndNewlines),
-                accountName.trimmingCharacters(in: .whitespacesAndNewlines),
-                secretInput.trimmingCharacters(in: .whitespacesAndNewlines),
-                algorithm,
-                digits,
-                period
+                Draft(
+                    customTitle: customTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                    issuer: issuer.trimmingCharacters(in: .whitespacesAndNewlines),
+                    accountName: accountName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    secretBase32: secretInput.trimmingCharacters(in: .whitespacesAndNewlines),
+                    groupID: groupID,
+                    algorithm: algorithm,
+                    digits: digits,
+                    period: period
+                )
             )
             dismiss()
         } catch {

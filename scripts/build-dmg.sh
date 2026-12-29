@@ -11,7 +11,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_NAME="KeyTick"
-VERSION="1.0.0"
+VERSION="1.1.0"
 BUNDLE_ID="com.alpwarestudio.KeyTick"
 BUILD_DIR="$PROJECT_ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
@@ -70,6 +70,7 @@ echo "4/6 Signing $APP_NAME.app with Hardened Runtime ($SIGN_IDENTITY)..."
 codesign --force --deep --options runtime --timestamp \
     --sign "$SIGN_IDENTITY" \
     --identifier "$BUNDLE_ID" \
+    --entitlements "$PROJECT_ROOT/Resources/KeyTick.entitlements" \
     "$APP_BUNDLE"
 
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"

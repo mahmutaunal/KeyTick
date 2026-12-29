@@ -40,7 +40,8 @@ cp "$PROJECT_ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$PROJECT_ROOT/Resources/KeyTick.icns" "$APP_BUNDLE/Contents/Resources/KeyTick.icns"
 
 echo "4/4 Ad-hoc code signing ($BUNDLE_ID)..."
-codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
+codesign --force --deep --sign - --identifier "$BUNDLE_ID" \
+    --entitlements "$PROJECT_ROOT/Resources/KeyTick.entitlements" "$APP_BUNDLE"
 codesign --verify --verbose=2 "$APP_BUNDLE"
 
 echo ""

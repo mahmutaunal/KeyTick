@@ -29,8 +29,21 @@ struct MenuBarContentView: View {
 
     @FocusState private var isSearchFocused: Bool
 
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var sections: [AccountSection] {
+        store.sections(query: searchText)
+    }
+
+    private func isCollapsed(_ section: AccountSection) -> Bool {
+        !isSearching && section.group?.isCollapsed == true
+    }
+
+    /// Accounts the keyboard can reach: everything except collapsed groups.
     private var filteredAccounts: [OTPAccount] {
-        store.filteredAccounts(query: searchText)
+        sections.filter { !isCollapsed($0) }.flatMap(\.accounts)
     }
 
     var body: some View {
@@ -45,7 +58,7 @@ struct MenuBarContentView: View {
 
                 if store.accounts.isEmpty {
                     emptyVaultView
-                } else if filteredAccounts.isEmpty {
+                } else if sections.isEmpty {
                     noMatchesView
                 } else {
                     accountList(now: now)
@@ -73,6 +86,9 @@ struct MenuBarContentView: View {
         )
         .onAppear {
             focusSearchField()
+        }
+        .onChange(of: filteredAccounts.count, initial: false) { _, count in
+            selectedIndex = max(0, min(count - 1, selectedIndex))
         }
         .onChange(of: searchText, initial: false) { _, _ in
             selectedIndex = 0
@@ -165,19 +181,28 @@ struct MenuBarContentView: View {
 
     private func accountList(now: Date) -> some View {
         let items = filteredAccounts
-        let estimatedHeight = CGFloat(items.count) * 60.0 + 10.0
-        let listHeight = min(max(estimatedHeight, 68), 400)
+        let sections = self.sections
+        // A lone "Hesaplar" section needs no heading.
+        let showsHeaders = sections.count > 1 || sections.first?.kind != .ungrouped
+        let selectedID = items.indices.contains(selectedIndex) ? items[selectedIndex].id : nil
+        let estimatedHeight = CGFloat(items.count) * 60.0 + (showsHeaders ? CGFloat(sections.count) * 29.0 : 0) + 10.0
+        let listHeight = min(max(estimatedHeight, 68), 440)
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LiquidGlassContainer(spacing: 8) {
                     LazyVStack(spacing: 7) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, account in
+                        ForEach(sections) { section in
+                            if showsHeaders {
+                                sectionHeader(section)
+                            }
+                            ForEach(isCollapsed(section) ? [] : section.accounts) { account in
                             let code = store.code(for: account, at: now)
                             let remaining = TOTPGenerator.remainingSeconds(at: now, period: account.period)
                             let fraction = TOTPGenerator.remainingFraction(at: now, period: account.period)
 
                             TokenRowView(
+                                store: store,
                                 account: account,
                                 code: code,
                                 remainingSeconds: remaining,
@@ -185,24 +210,24 @@ struct MenuBarContentView: View {
                                 showSubtitle: store.showAccountSubtitle,
                                 showSecondsInRing: store.showSecondsInRing,
                                 isHovered: hoveredID == account.id,
-                                isKeyboardSelected: index == selectedIndex && isSearchFocused && copiedAccountID == nil,
+                                isKeyboardSelected: account.id == selectedID && isSearchFocused && copiedAccountID == nil,
                                 isCopied: copiedAccountID == account.id,
                                 onTap: {
                                     handleCopyAndClose(account: account)
                                 },
-                                onTogglePin: {
-                                    store.togglePin(account)
-                                },
-                                onCopySecret: {
-                                    store.copySecret(for: account)
+                                onEdit: {
+                                    closePopover()
+                                    navigation.accountToEdit = account.id
+                                    navigation.showSettings(tab: .accounts, openWindow: openWindow)
                                 },
                                 onDelete: {
-                                    store.deleteAccount(account)
+                                    confirmDeletion(of: account)
                                 }
                             )
                             .id(account.id)
                             .onHover { inside in
                                 hoveredID = inside ? account.id : (hoveredID == account.id ? nil : hoveredID)
+                            }
                             }
                         }
                     }
@@ -218,6 +243,44 @@ struct MenuBarContentView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ section: AccountSection) -> some View {
+        let label = HStack(spacing: 6) {
+            Image(systemName: section.iconName)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(section.accentColor)
+            Text(section.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text("\(section.accounts.count)")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.tertiary)
+            Spacer()
+            if section.group != nil, !isSearching {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isCollapsed(section) ? 0 : 90))
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 22)
+        .contentShape(Rectangle())
+
+        if let group = section.group, !isSearching {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    store.toggleCollapsed(group)
+                }
+            } label: { label }
+            .buttonStyle(.plain)
+            .help(group.isCollapsed ? "Grubu aç" : "Grubu daralt")
+        } else {
+            label
         }
     }
 
@@ -240,7 +303,7 @@ struct MenuBarContentView: View {
                     .frame(width: 58, height: 58)
                     .blur(radius: 8)
 
-                Image(systemName: "key.viewfinder")
+                Image(systemName: "lock.shield.fill")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 54, height: 54)
@@ -255,7 +318,7 @@ struct MenuBarContentView: View {
             VStack(spacing: 5) {
                 Text("Henüz 2FA hesabı yok")
                     .font(.system(size: 14, weight: .semibold))
-                Text("QR kod tarayarak veya Ente Auth / Google Authenticator dosyasından toplu içe aktarabilirsiniz.")
+                Text("Google Authenticator'daki aktarım QR kodunu Mac'inizin kamerasına gösterin, hesaplarınız saniyeler içinde gelsin.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -266,9 +329,9 @@ struct MenuBarContentView: View {
                 HStack(spacing: 8) {
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .import, openWindow: openWindow)
+                        navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
                     } label: {
-                        Label("İçe Aktar", systemImage: "square.and.arrow.down")
+                        Label("Kamerayla Tara", systemImage: "camera.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .liquidGlassButton(prominent: true)
@@ -326,8 +389,16 @@ struct MenuBarContentView: View {
             Text(message)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.primary)
-                .lineLimit(2)
+                .lineLimit(3)
             Spacer()
+            Button(store.isVaultLoaded ? "Kapat" : "Tekrar Dene") {
+                if store.isVaultLoaded {
+                    store.lastErrorMessage = nil
+                } else {
+                    store.reload()
+                }
+            }
+            .controlSize(.small)
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
@@ -375,16 +446,16 @@ struct MenuBarContentView: View {
                 HStack(spacing: 2) {
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .import, openWindow: openWindow)
+                        navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
                     } label: {
-                        Image(systemName: "qrcode.viewfinder")
+                        Image(systemName: "camera.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.primary.opacity(0.78))
                             .frame(width: 28, height: 24)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Toplu içe aktar (QR / Dosya)")
+                    .help("Kamerayla QR tara")
 
                     Button {
                         closePopover()
@@ -405,9 +476,17 @@ struct MenuBarContentView: View {
                             closePopover()
                             navigation.showSettings(tab: .accounts, openWindow: openWindow)
                         }
-                        Button("Toplu İçe Aktar…") {
+                        Button("Kamerayla QR Tara…") {
+                            closePopover()
+                            navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
+                        }
+                        Button("Dosyadan İçe Aktar…") {
                             closePopover()
                             navigation.showSettings(tab: .import, openWindow: openWindow)
+                        }
+                        Button("Dışa Aktar…") {
+                            closePopover()
+                            navigation.showSettings(tab: .export, openWindow: openWindow)
                         }
                         Button("Yeni Hesap Ekle…") {
                             closePopover()
@@ -457,8 +536,8 @@ struct MenuBarContentView: View {
         if store.accounts.isEmpty {
             return "KeyTick · AlpWare Studio"
         }
-        let count = filteredAccounts.count
-        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let count = sections.reduce(0) { $0 + $1.accounts.count }
+        if !isSearching {
             return "\(count) hesap"
         }
         return "\(count) sonuç"
@@ -491,6 +570,21 @@ struct MenuBarContentView: View {
             copiedAccountID = nil
             searchText = ""
             selectedIndex = 0
+        }
+    }
+
+    /// Deleting destroys the only copy of the secret, so it always asks first.
+    private func confirmDeletion(of account: OTPAccount) {
+        closePopover()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "“\(account.displayTitle)” silinsin mi?"
+        alert.informativeText = "Gizli anahtar Keychain'den kalıcı olarak silinir. Bu hesapta 2FA açıksa giriş yapamayabilirsiniz."
+        alert.addButton(withTitle: "Vazgeç")
+        alert.addButton(withTitle: "Sil").hasDestructiveAction = true
+        if alert.runModal() == .alertSecondButtonReturn {
+            store.deleteAccount(account)
         }
     }
 

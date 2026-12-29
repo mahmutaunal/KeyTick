@@ -29,6 +29,14 @@ public enum GoogleAuthMigrationError: LocalizedError, Equatable, Sendable {
     }
 }
 
+/// One QR code of a Google Authenticator export. Large exports are split over several codes.
+public struct GoogleMigrationBatch: Equatable, Sendable {
+    public var entries: [ImportedOTPEntry]
+    public var batchSize: Int
+    public var batchIndex: Int
+    public var batchID: UInt64
+}
+
 public enum GoogleAuthMigrationDecoder {
     public static func isMigrationURI(_ raw: String) -> Bool {
         raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,6 +45,10 @@ public enum GoogleAuthMigrationDecoder {
     }
 
     public static func decode(uri rawURI: String, sourceLabel: String = "Google Auth") throws -> [ImportedOTPEntry] {
+        try decodeBatch(uri: rawURI, sourceLabel: sourceLabel).entries
+    }
+
+    public static func decodeBatch(uri rawURI: String, sourceLabel: String = "Google Auth") throws -> GoogleMigrationBatch {
         let trimmed = rawURI.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isMigrationURI(trimmed) else {
             throw GoogleAuthMigrationError.invalidURI
@@ -53,9 +65,12 @@ public enum GoogleAuthMigrationDecoder {
         return try decodePayload(payloadData, sourceLabel: sourceLabel)
     }
 
-    public static func decodePayload(_ data: Data, sourceLabel: String = "Google Auth") throws -> [ImportedOTPEntry] {
+    static func decodePayload(_ data: Data, sourceLabel: String) throws -> GoogleMigrationBatch {
         var reader = ProtobufReader(data: data)
         var entries: [ImportedOTPEntry] = []
+        var batchSize = 1
+        var batchIndex = 0
+        var batchID: UInt64 = 0
 
         while !reader.isAtEnd {
             let tag = try reader.readVarint()
@@ -66,12 +81,23 @@ public enum GoogleAuthMigrationDecoder {
                 let messageBytes = try reader.readLengthDelimited()
                 let entry = try parseOtpParameters(messageBytes, sourceLabel: sourceLabel)
                 entries.append(entry)
+            } else if fieldNumber == 3 && wireType == 0 {
+                batchSize = Int(clamping: try reader.readVarint())
+            } else if fieldNumber == 4 && wireType == 0 {
+                batchIndex = Int(clamping: try reader.readVarint())
+            } else if fieldNumber == 5 && wireType == 0 {
+                batchID = try reader.readVarint()
             } else {
                 try reader.skipField(wireType: wireType)
             }
         }
 
-        return entries
+        return GoogleMigrationBatch(
+            entries: entries,
+            batchSize: max(1, batchSize),
+            batchIndex: batchIndex,
+            batchID: batchID
+        )
     }
 
     private static func parseOtpParameters(_ data: Data, sourceLabel: String) throws -> ImportedOTPEntry {

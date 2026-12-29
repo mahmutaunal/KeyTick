@@ -12,6 +12,7 @@ import KeyTickCore
 import SwiftUI
 
 struct TokenRowView: View {
+    @ObservedObject var store: AuthenticatorStore
     let account: OTPAccount
     let code: String?
     let remainingSeconds: Int
@@ -22,25 +23,13 @@ struct TokenRowView: View {
     let isKeyboardSelected: Bool
     let isCopied: Bool
     let onTap: () -> Void
-    let onTogglePin: () -> Void
-    let onCopySecret: () -> Void
+    let onEdit: () -> Void
     let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private static let palette: [Color] = [
-        Color(red: 0.22, green: 0.62, blue: 1.00),
-        Color(red: 0.14, green: 0.78, blue: 0.60),
-        Color(red: 0.62, green: 0.42, blue: 1.00),
-        Color(red: 1.00, green: 0.56, blue: 0.20),
-        Color(red: 0.96, green: 0.34, blue: 0.54),
-        Color(red: 0.16, green: 0.76, blue: 0.88),
-        Color(red: 0.50, green: 0.74, blue: 0.22),
-        Color(red: 0.48, green: 0.56, blue: 0.76)
-    ]
-
     private var badgeColor: Color {
-        Self.palette[account.accentBucket % Self.palette.count]
+        AccentPalette.color(account.accentBucket)
     }
 
     private var isExpiringSoon: Bool {
@@ -140,7 +129,7 @@ struct TokenRowView: View {
             }
 
             Button {
-                onTogglePin()
+                store.togglePin(account)
             } label: {
                 Label(
                     account.isPinned ? "Sabitlemeyi Kaldır" : "Üste Sabitle",
@@ -148,10 +137,34 @@ struct TokenRowView: View {
                 )
             }
 
+            if !store.groups.isEmpty {
+                GroupAssignmentMenu(store: store, accountIDs: [account.id], currentGroupID: account.groupID)
+            }
+
+            Button {
+                store.moveAccount(account, by: -1)
+            } label: {
+                Label("Yukarı Taşı", systemImage: "arrow.up")
+            }
+            .disabled(!store.canMove(account, by: -1))
+
+            Button {
+                store.moveAccount(account, by: 1)
+            } label: {
+                Label("Aşağı Taşı", systemImage: "arrow.down")
+            }
+            .disabled(!store.canMove(account, by: 1))
+
             Divider()
 
             Button {
-                onCopySecret()
+                onEdit()
+            } label: {
+                Label("Düzenle…", systemImage: "pencil")
+            }
+
+            Button {
+                store.copySecret(for: account)
             } label: {
                 Label("Gizli Anahtarı Kopyala", systemImage: "key")
             }
@@ -159,7 +172,7 @@ struct TokenRowView: View {
             Button(role: .destructive) {
                 onDelete()
             } label: {
-                Label("Sil", systemImage: "trash")
+                Label("Sil…", systemImage: "trash")
             }
         }
         .accessibilityLabel("\(account.displayTitle), kod \(code ?? "yok"), \(remainingSeconds) saniye kaldı")

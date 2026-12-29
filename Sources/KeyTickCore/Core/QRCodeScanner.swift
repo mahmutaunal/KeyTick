@@ -81,11 +81,19 @@ public enum QRCodeScanner {
         return results.filter { seen.insert($0).inserted }
     }
 
+    /// Live camera frames: Vision only, called several times per second.
+    public static func detectQRCodes(in pixelBuffer: CVPixelBuffer) -> [String] {
+        detectWithVision(using: VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:]))
+    }
+
     private static func detectWithVision(in cgImage: CGImage) -> [String] {
+        detectWithVision(using: VNImageRequestHandler(cgImage: cgImage, options: [:]))
+    }
+
+    private static func detectWithVision(using handler: VNImageRequestHandler) -> [String] {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
 
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
             try handler.perform([request])
         } catch {

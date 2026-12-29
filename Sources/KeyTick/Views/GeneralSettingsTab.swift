@@ -3,7 +3,7 @@
 //  KeyTick
 //
 //  Liquid Glass general settings: launch-at-login, clipboard security,
-//  display options, export, and vault reset.
+//  display options, and vault reset.
 //  AlpWare Studio — © 2026
 //
 
@@ -11,14 +11,13 @@ import AppKit
 import KeyTickCore
 import ServiceManagement
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct GeneralSettingsTab: View {
     @ObservedObject var store: AuthenticatorStore
+    @ObservedObject var navigation: AppNavigationState
 
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var loginItemMessage: String?
-    @State private var showExportWarning: Bool = false
     @State private var showDeleteAllConfirmation: Bool = false
     @State private var feedbackMessage: String?
 
@@ -56,6 +55,24 @@ struct GeneralSettingsTab: View {
                 }
 
                 glassSection(title: "Görünüm", icon: "sparkles") {
+                    HStack {
+                        Text("Menü çubuğu simgesi")
+                        Spacer()
+                        Picker("Menü çubuğu simgesi", selection: $store.menuBarIconStyle) {
+                            ForEach(MenuBarIconStyle.allCases) { style in
+                                Label {
+                                    Text(style.title)
+                                } icon: {
+                                    MenuBarIcon(style: style)
+                                }
+                                .labelStyle(.titleAndIcon)
+                                .tag(style)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    Divider().opacity(0.35)
                     Toggle("Satırlarda hesap / e-posta alt başlığını göster", isOn: $store.showAccountSubtitle)
                     Divider().opacity(0.35)
                     Toggle("Geri sayım halkası içinde saniye sayısını göster", isOn: $store.showSecondsInRing)
@@ -63,19 +80,13 @@ struct GeneralSettingsTab: View {
 
                 glassSection(title: "Yedekleme", icon: "square.and.arrow.up") {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Düz Metin Yedeği (Ente Auth uyumlu)")
-                                .font(.callout.weight(.medium))
-                            Text("Tüm hesaplar standart otpauth://totp/ satırları olarak kaydedilir.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text("Parolalı yedek alın veya hesapları telefonunuza taşıyın.")
+                            .font(.callout)
                         Spacer()
                         Button("Dışa Aktar…") {
-                            showExportWarning = true
+                            navigation.selectedSettingsTab = .export
                         }
                         .liquidGlassButton(prominent: false)
-                        .disabled(store.accounts.isEmpty)
                     }
                 }
 
@@ -117,14 +128,6 @@ struct GeneralSettingsTab: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 22)
-        }
-        .alert("Güvenlik Uyarısı", isPresented: $showExportWarning) {
-            Button("Vazgeç", role: .cancel) {}
-            Button("Anladım, Dışa Aktar") {
-                exportAccountsToFile()
-            }
-        } message: {
-            Text("Dışa aktarılacak dosya gizli anahtarlarınızı şifresiz düz metin olarak içerecektir. Güvenli bir yerde saklayın ve işiniz bitince silin.")
         }
         .confirmationDialog(
             "Tüm hesaplar silinsin mi?",
@@ -183,23 +186,6 @@ struct GeneralSettingsTab: View {
         } catch {
             loginItemMessage = "Not: Uygulamayı /Applications klasörüne taşıdıktan sonra tekrar deneyin (\(error.localizedDescription))."
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        }
-    }
-
-    private func exportAccountsToFile() {
-        let panel = NSSavePanel()
-        panel.title = "KeyTick Hesaplarını Dışa Aktar"
-        panel.nameFieldStringValue = "keytick-backup.txt"
-        panel.allowedContentTypes = [.plainText]
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let content = store.exportAsOTPAuthText()
-        do {
-            try content.write(to: url, atomically: true, encoding: .utf8)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            feedbackMessage = "Yedek \(url.lastPathComponent) konumuna kaydedildi."
-        } catch {
-            feedbackMessage = "Dışa aktarma hatası: \(error.localizedDescription)"
         }
     }
 }

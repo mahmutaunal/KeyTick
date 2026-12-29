@@ -284,7 +284,7 @@ public enum ImportParser {
         return ImportBatchResult(entries: entries, warnings: warnings)
     }
 
-    private static func deduplicate(
+    static func deduplicate(
         _ result: ImportBatchResult,
         existingSignatures: Set<DuplicateSignature>
     ) -> ImportBatchResult {
@@ -294,11 +294,7 @@ public enum ImportParser {
 
         for var entry in result.entries {
             if entry.status == .ready {
-                let signature = DuplicateSignature(
-                    secretBase32: entry.secretBase32,
-                    issuer: entry.issuer,
-                    accountName: entry.accountName
-                )
+                let signature = entry.signature
                 if seen.contains(signature) {
                     entry.status = .duplicate
                     entry.isSelected = false

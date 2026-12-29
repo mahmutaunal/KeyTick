@@ -13,6 +13,7 @@ import SwiftUI
 public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     case accounts
     case `import`
+    case export
     case general
     case about
 
@@ -22,6 +23,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .accounts: return "Hesaplar"
         case .import: return "İçe Aktar"
+        case .export: return "Dışa Aktar"
         case .general: return "Genel"
         case .about: return "Hakkında"
         }
@@ -30,7 +32,8 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
     public var iconName: String {
         switch self {
         case .accounts: return "person.2.badge.key"
-        case .import: return "qrcode.viewfinder"
+        case .import: return "camera.viewfinder"
+        case .export: return "square.and.arrow.up"
         case .general: return "gearshape"
         case .about: return "info.circle"
         }
@@ -41,8 +44,18 @@ public enum SettingsTab: String, CaseIterable, Identifiable, Sendable {
 final class AppNavigationState: ObservableObject {
     @Published var selectedSettingsTab: SettingsTab = .accounts
     @Published var openAddAccountOnAppear: Bool = false
+    @Published var openCameraOnAppear: Bool = false
+    @Published var accountToEdit: UUID?
+    /// Accounts picked in the accounts tab for the export tab.
+    @Published var exportSelection: Set<UUID> = []
 
-    func showSettings(tab: SettingsTab, openAddSheet: Bool = false, openWindow: OpenWindowAction) {
+    func showSettings(
+        tab: SettingsTab,
+        openAddSheet: Bool = false,
+        openCamera: Bool = false,
+        openWindow: OpenWindowAction
+    ) {
+        openCameraOnAppear = openCamera
         selectedSettingsTab = tab
         openAddAccountOnAppear = openAddSheet
         NSApp.activate(ignoringOtherApps: true)
@@ -65,24 +78,35 @@ enum KeyTickSceneID {
 
 @main
 struct KeyTickApp: App {
-    @StateObject private var store = AuthenticatorStore()
+    @StateObject private var store = KeyTickApp.makeStore()
     @StateObject private var navigation = AppNavigationState()
+
+    @MainActor
+    private static func makeStore() -> AuthenticatorStore {
+        #if DEBUG
+        if DemoMode.isEnabled { return DemoMode.makeStore() }
+        #endif
+        return AuthenticatorStore()
+    }
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarContentView(store: store, navigation: navigation)
         } label: {
-            Image(systemName: "key.viewfinder")
+            MenuBarIcon(style: store.menuBarIconStyle)
                 .accessibilityLabel("KeyTick 2FA")
+                #if DEBUG
+                .modifier(DemoWindowOpener(navigation: navigation))
+                #endif
         }
         .menuBarExtraStyle(.window)
 
         Window("KeyTick Ayarları", id: KeyTickSceneID.settings) {
             SettingsView(store: store, navigation: navigation)
-                .frame(minWidth: 680, idealWidth: 740, minHeight: 490, idealHeight: 540)
+                .frame(minWidth: 720, idealWidth: 800, minHeight: 520, idealHeight: 620)
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 740, height: 540)
+        .defaultSize(width: 800, height: 620)
         .windowStyle(.titleBar)
     }
 }

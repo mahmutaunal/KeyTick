@@ -26,9 +26,10 @@ macOS (**Sonoma 14.0+ / Sequoia / ve üzeri**) için SwiftUI ile geliştirilmiş
   - **Google Authenticator Aktarım Formatı**: `otpauth-migration://offline?data=...` için sıfır bağımlılıklı, saf Swift Protobuf wire-format çözücü.
   - **Ente Auth Formatı**: Düz metin (`otpauth://totp/...` satırları) ve `.json` yedek dosyaları.
   - Önizleme ekranında otomatik mükerrer (duplicate) tespiti, HOTP/desteklenmeyen kayıt bilgilendirmesi ve tek tıkla atomik toplu içe aktarma.
-- **Dışa Aktarma & Hesap Yönetimi**:
-  - Manuel hesap ekleme / düzenleme (canlı Base32 doğrulama ve TOTP önizleme).
-  - Üste sabitleme, silme ve güvenlik uyarılı Ente Auth uyumlu düz metin dışa aktarma.
+- **Kamerayla QR Okuma**: Telefondaki QR kodu Mac kamerasına gösterin. Çok parçalı Google Authenticator aktarımları (`1/3`, `2/3`…) takip edilir ve bitince otomatik tamamlanır.
+- **Dışa Aktarma**: Google Authenticator uyumlu toplu QR, tek tek `otpauth://` QR, parolalı `.keytick` yedeği (PBKDF2 + AES-256-GCM; başlık, grup ve sıralama korunur) ve düz metin. Öncesinde Touch ID / Mac parolası istenir.
+- **Düzenleme**: Özel başlıklar, renkli gruplar, sürükle-bırak sıralama, A→Z / en yeni sıralama (geri alınabilir), çoklu seçimle toplu işlem.
+- **Menü çubuğu simgesi**: 2FA rozeti, kalkan veya anahtar (Ayarlar → Genel).
 - **Kriptografik Doğruluk**:
   - Apple `CryptoKit` tabanlı RFC 6238 / RFC 4226 / RFC 4648 (`SHA-1`, `SHA-256`, `SHA-512`, `6/7/8` hane).
   - Resmi RFC 6238 Appendix B test vektörleriyle doğrulanmıştır.
@@ -61,6 +62,8 @@ KeyTick/
 ---
 
 ## Derleme, Test ve Çalıştırma
+
+Örnek verilerle, gerçek kasaya dokunmadan denemek için: `swift run KeyTick --demo --tab accounts` (yalnızca debug).
 
 ### Birim Testleri
 ```bash
