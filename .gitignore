@@ -1,0 +1,27 @@
+# Swift / SwiftPM
+.build/
+.swiftpm/
+Packages/
+Package.resolved
+
+# Build & Release Artifacts
+build/
+DerivedData/
+*.app
+*.dmg
+*.pkg
+*.dSYM.zip
+*.dSYM
+
+# Xcode User Data
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.moved-aside
+*.xcuserstate
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
