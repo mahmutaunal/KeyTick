@@ -264,6 +264,18 @@ extension View {
         )
     }
 
+    /// Flat stand-in for `liquidGlass` on repeated list rows. Real glass re-samples what is
+    /// behind it on every frame, which makes long lists stutter while scrolling.
+    func cardSurface(cornerRadius: CGFloat = 14, tint: Color? = nil, isHighlighted: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background {
+            shape
+                .fill(Color.primary.opacity(isHighlighted ? 0.11 : 0.06))
+                .overlay { shape.fill(tint ?? .clear) }
+                .overlay { shape.strokeBorder(Color.primary.opacity(isHighlighted ? 0.20 : 0.10), lineWidth: 0.75) }
+        }
+    }
+
     func liquidGlassButton(prominent: Bool = false, tint: Color? = nil) -> some View {
         modifier(LiquidGlassButtonStyleModifier(prominent: prominent, tint: tint))
     }

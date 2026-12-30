@@ -343,12 +343,7 @@ struct AccountsSettingsTab: View {
         }
         .padding(.horizontal, 12)
         .frame(height: Self.cardHeight)
-        .liquidGlass(
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
-            variant: .clear,
-            tint: isSelected ? Color.accentColor.opacity(0.16) : nil,
-            rimHighlight: 0.20
-        )
+        .cardSurface(tint: isSelected ? Color.accentColor.opacity(0.16) : nil)
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .opacity(draggedIDs.contains(account.id) && dropTarget != nil ? 0.45 : 1)
         .overlay(alignment: .top) {

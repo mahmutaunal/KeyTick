@@ -365,11 +365,7 @@ struct ImportSettingsTab: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .liquidGlass(
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                                variant: .clear,
-                                rimHighlight: 0.16
-                            )
+                            .cardSurface(cornerRadius: 12)
                         }
                     }
                     .padding(.horizontal, 20)

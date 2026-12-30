@@ -73,15 +73,12 @@ struct CountdownRingView: View {
                     style: StrokeStyle(lineWidth: 2.75, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .shadow(color: primaryTint.opacity(remainingSeconds <= 5 ? 0.55 : 0.32), radius: 3)
-                .animation(.linear(duration: 0.25), value: clampedFraction)
 
             if showNumber {
                 Text("\(remainingSeconds)")
                     .font(.system(size: 9.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(remainingSeconds <= 5 ? primaryTint : Color.primary.opacity(0.72))
-                    .contentTransition(.numericText(countsDown: true))
             }
         }
         .frame(width: 28, height: 28)

@@ -2,12 +2,13 @@
 //  DemoMode.swift
 //  KeyTick
 //
-//  Debug builds only: `KeyTick --demo [--tab export]` runs with sample accounts held
+//  Debug builds only: `KeyTick --demo [--tab export] [--popover] [--many]` runs with sample accounts held
 //  in memory and never touches the real Keychain vault or Application Support.
 //  AlpWare Studio — © 2026
 //
 
 #if DEBUG
+import AppKit
 import KeyTickCore
 import SwiftUI
 
@@ -53,6 +54,17 @@ enum DemoMode {
                     groupID: sample.3
                 )
             }
+            // `--many`: enough rows to judge scrolling and hover performance.
+            if CommandLine.arguments.contains("--many") {
+                for index in 0..<20 {
+                    try store.addAccount(
+                        issuer: "Servis \(index + 1)",
+                        accountName: "demo\(index)@example.com",
+                        secretBase32: Base32.encode(Data("demo-many-\(index)".utf8)),
+                        groupID: index.isMultiple(of: 3) ? work.id : nil
+                    )
+                }
+            }
             if let google = store.accounts.first(where: { $0.issuer == "Google" }) { store.togglePin(google) }
         } catch {
             store.lastErrorMessage = error.localizedDescription
@@ -62,13 +74,28 @@ enum DemoMode {
 }
 
 struct DemoWindowOpener: ViewModifier {
+    let store: AuthenticatorStore
     let navigation: AppNavigationState
+    @State private var popoverWindow: NSWindow?
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
         content.task {
             if let tab = DemoMode.initialTab {
                 navigation.showSettings(tab: tab, openWindow: openWindow)
+            }
+            // `--popover`: the menu bar content in a normal window, for profiling.
+            if DemoMode.isEnabled, CommandLine.arguments.contains("--popover") {
+                let window = NSWindow(
+                    contentViewController: NSHostingController(
+                        rootView: MenuBarContentView(store: store, navigation: navigation)
+                    )
+                )
+                window.title = "KeyTick Demo"
+                window.isReleasedWhenClosed = false
+                window.level = .floating
+                window.orderFrontRegardless()
+                popoverWindow = window
             }
         }
     }

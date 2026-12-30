@@ -14,30 +14,31 @@ import SwiftUI
 struct WindowObserver: NSViewRepresentable {
     var onAttach: (NSWindow) -> Void
     var onDidBecomeKey: () -> Void
-    var onDidResignKey: () -> Void
+    /// False while the window is closed or fully covered, so work can pause.
+    var onVisibilityChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> ObserverNSView {
         let view = ObserverNSView()
         view.onAttach = onAttach
         view.onDidBecomeKey = onDidBecomeKey
-        view.onDidResignKey = onDidResignKey
+        view.onVisibilityChange = onVisibilityChange
         return view
     }
 
     func updateNSView(_ nsView: ObserverNSView, context: Context) {
         nsView.onAttach = onAttach
         nsView.onDidBecomeKey = onDidBecomeKey
-        nsView.onDidResignKey = onDidResignKey
+        nsView.onVisibilityChange = onVisibilityChange
     }
 
     final class ObserverNSView: NSView {
         var onAttach: ((NSWindow) -> Void)?
         var onDidBecomeKey: (() -> Void)?
-        var onDidResignKey: (() -> Void)?
+        var onVisibilityChange: ((Bool) -> Void)?
 
         private weak var observedWindow: NSWindow?
         nonisolated(unsafe) private var keyObserver: NSObjectProtocol?
-        nonisolated(unsafe) private var resignObserver: NSObjectProtocol?
+        nonisolated(unsafe) private var visibilityObserver: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -45,6 +46,7 @@ struct WindowObserver: NSViewRepresentable {
 
             guard let window = self.window else {
                 observedWindow = nil
+                onVisibilityChange?(false)
                 return
             }
 
@@ -61,14 +63,18 @@ struct WindowObserver: NSViewRepresentable {
                 }
             }
 
-            resignObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didResignKeyNotification,
+            visibilityObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification,
                 object: window,
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor in
-                    self?.onDidResignKey?()
+                    self?.reportVisibility()
                 }
+            }
+
+            Task { @MainActor [weak self] in
+                self?.reportVisibility()
             }
 
             if window.isKeyWindow {
@@ -78,14 +84,18 @@ struct WindowObserver: NSViewRepresentable {
             }
         }
 
+        private func reportVisibility() {
+            onVisibilityChange?(observedWindow?.occlusionState.contains(.visible) ?? false)
+        }
+
         private func unregisterObservers() {
             if let keyObserver {
                 NotificationCenter.default.removeObserver(keyObserver)
                 self.keyObserver = nil
             }
-            if let resignObserver {
-                NotificationCenter.default.removeObserver(resignObserver)
-                self.resignObserver = nil
+            if let visibilityObserver {
+                NotificationCenter.default.removeObserver(visibilityObserver)
+                self.visibilityObserver = nil
             }
         }
 
@@ -93,8 +103,8 @@ struct WindowObserver: NSViewRepresentable {
             if let keyObserver {
                 NotificationCenter.default.removeObserver(keyObserver)
             }
-            if let resignObserver {
-                NotificationCenter.default.removeObserver(resignObserver)
+            if let visibilityObserver {
+                NotificationCenter.default.removeObserver(visibilityObserver)
             }
         }
     }

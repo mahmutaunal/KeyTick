@@ -96,7 +96,7 @@ struct KeyTickApp: App {
             MenuBarIcon(style: store.menuBarIconStyle)
                 .accessibilityLabel("KeyTick 2FA")
                 #if DEBUG
-                .modifier(DemoWindowOpener(navigation: navigation))
+                .modifier(DemoWindowOpener(store: store, navigation: navigation))
                 #endif
         }
         .menuBarExtraStyle(.window)

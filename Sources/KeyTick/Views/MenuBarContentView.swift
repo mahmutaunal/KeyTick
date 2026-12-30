@@ -21,7 +21,8 @@ struct MenuBarContentView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var searchText: String = ""
-    @State private var hoveredID: UUID?
+    /// Not observed here on purpose: only `TokenCodeView` redraws on a tick.
+    @State private var clock = PopoverClock()
     @State private var selectedIndex: Int = 0
     @State private var copiedAccountID: UUID?
     @State private var copyFeedbackTask: Task<Void, Never>?
@@ -47,25 +48,22 @@ struct MenuBarContentView: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 0.25)) { context in
-            let now = context.date
-            VStack(spacing: 0) {
-                searchHeader
+        VStack(spacing: 0) {
+            searchHeader
 
-                if let errorMessage = store.lastErrorMessage {
-                    errorBanner(errorMessage)
-                }
-
-                if store.accounts.isEmpty {
-                    emptyVaultView
-                } else if sections.isEmpty {
-                    noMatchesView
-                } else {
-                    accountList(now: now)
-                }
-
-                footerDock
+            if let errorMessage = store.lastErrorMessage {
+                errorBanner(errorMessage)
             }
+
+            if store.accounts.isEmpty {
+                emptyVaultView
+            } else if sections.isEmpty {
+                noMatchesView
+            } else {
+                accountList
+            }
+
+            footerDock
         }
         .frame(width: 358)
         .popoverGlassBackdrop()
@@ -79,8 +77,8 @@ struct MenuBarContentView: View {
                 onDidBecomeKey: {
                     focusSearchField()
                 },
-                onDidResignKey: {
-                    hoveredID = nil
+                onVisibilityChange: { isVisible in
+                    clock.setRunning(isVisible)
                 }
             )
         )
@@ -179,7 +177,7 @@ struct MenuBarContentView: View {
 
     // MARK: - Floating Glass Accounts List
 
-    private func accountList(now: Date) -> some View {
+    private var accountList: some View {
         let items = filteredAccounts
         let sections = self.sections
         // A lone "Hesaplar" section needs no heading.
@@ -190,26 +188,18 @@ struct MenuBarContentView: View {
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LiquidGlassContainer(spacing: 8) {
-                    LazyVStack(spacing: 7) {
-                        ForEach(sections) { section in
-                            if showsHeaders {
-                                sectionHeader(section)
-                            }
-                            ForEach(isCollapsed(section) ? [] : section.accounts) { account in
-                            let code = store.code(for: account, at: now)
-                            let remaining = TOTPGenerator.remainingSeconds(at: now, period: account.period)
-                            let fraction = TOTPGenerator.remainingFraction(at: now, period: account.period)
-
+                LazyVStack(spacing: 7) {
+                    ForEach(sections) { section in
+                        if showsHeaders {
+                            sectionHeader(section)
+                        }
+                        ForEach(isCollapsed(section) ? [] : section.accounts) { account in
                             TokenRowView(
                                 store: store,
+                                clock: clock,
                                 account: account,
-                                code: code,
-                                remainingSeconds: remaining,
-                                remainingFraction: fraction,
                                 showSubtitle: store.showAccountSubtitle,
                                 showSecondsInRing: store.showSecondsInRing,
-                                isHovered: hoveredID == account.id,
                                 isKeyboardSelected: account.id == selectedID && isSearchFocused && copiedAccountID == nil,
                                 isCopied: copiedAccountID == account.id,
                                 onTap: {
@@ -225,15 +215,11 @@ struct MenuBarContentView: View {
                                 }
                             )
                             .id(account.id)
-                            .onHover { inside in
-                                hoveredID = inside ? account.id : (hoveredID == account.id ? nil : hoveredID)
-                            }
-                            }
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
             }
             .frame(height: listHeight)
             .onChange(of: selectedIndex, initial: false) { _, newIndex in

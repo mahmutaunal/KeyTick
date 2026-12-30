@@ -13,13 +13,10 @@ import SwiftUI
 
 struct TokenRowView: View {
     @ObservedObject var store: AuthenticatorStore
+    let clock: PopoverClock
     let account: OTPAccount
-    let code: String?
-    let remainingSeconds: Int
-    let remainingFraction: Double
     let showSubtitle: Bool
     let showSecondsInRing: Bool
-    let isHovered: Bool
     let isKeyboardSelected: Bool
     let isCopied: Bool
     let onTap: () -> Void
@@ -27,13 +24,11 @@ struct TokenRowView: View {
     let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    /// Local, so hovering redraws this row only.
+    @State private var isHovered = false
 
     private var badgeColor: Color {
         AccentPalette.color(account.accentBucket)
-    }
-
-    private var isExpiringSoon: Bool {
-        remainingSeconds <= 5
     }
 
     private var isHighlighted: Bool {
@@ -80,21 +75,12 @@ struct TokenRowView: View {
                     copiedPill
                         .transition(.scale(scale: 0.88).combined(with: .opacity))
                 } else {
-                    HStack(spacing: 10) {
-                        Text(formattedDisplayCode)
-                            .font(.system(size: 18.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .tracking(0.3)
-                            .foregroundStyle(isExpiringSoon ? Color(red: 1.0, green: 0.30, blue: 0.36) : Color.primary)
-                            .contentTransition(.numericText())
-                            .animation(.easeOut(duration: 0.16), value: code)
-
-                        CountdownRingView(
-                            fraction: remainingFraction,
-                            remainingSeconds: remainingSeconds,
-                            showNumber: showSecondsInRing
-                        )
-                    }
+                    TokenCodeView(
+                        store: store,
+                        clock: clock,
+                        account: account,
+                        showSecondsInRing: showSecondsInRing
+                    )
                     .transition(.opacity)
                 }
             }
@@ -103,13 +89,7 @@ struct TokenRowView: View {
             .contentShape(cardShape)
         }
         .buttonStyle(.plain)
-        .liquidGlass(
-            in: cardShape,
-            variant: isHighlighted || isCopied ? .regular : .clear,
-            tint: glassTint,
-            interactive: true,
-            rimHighlight: isCopied ? 0.55 : (isHighlighted ? 0.34 : 0.14)
-        )
+        .cardSurface(tint: glassTint, isHighlighted: isHighlighted || isCopied)
         .overlay(
             cardShape.strokeBorder(
                 isCopied
@@ -118,8 +98,7 @@ struct TokenRowView: View {
                 lineWidth: 1.0
             )
         )
-        .scaleEffect(isCopied ? 0.992 : (isHighlighted ? 1.008 : 1.0))
-        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isHighlighted)
+        .onHover { isHovered = $0 }
         .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isCopied)
         .contextMenu {
             Button {
@@ -175,7 +154,6 @@ struct TokenRowView: View {
                 Label("Sil…", systemImage: "trash")
             }
         }
-        .accessibilityLabel("\(account.displayTitle), kod \(code ?? "yok"), \(remainingSeconds) saniye kaldı")
     }
 
     private var monogramOrb: some View {
@@ -210,7 +188,6 @@ struct TokenRowView: View {
                             .foregroundStyle(isCopied ? .green : badgeColor)
                     }
                 }
-                .shadow(color: (isCopied ? Color.green : badgeColor).opacity(0.22), radius: 5, y: 2)
 
             if account.isPinned && !isCopied {
                 Circle()
@@ -223,7 +200,6 @@ struct TokenRowView: View {
                     )
                     .frame(width: 8, height: 8)
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.75), lineWidth: 1))
-                    .shadow(color: badgeColor.opacity(0.45), radius: 3)
                     .offset(x: 2.5, y: -2.5)
             }
         }
@@ -247,10 +223,5 @@ struct TokenRowView: View {
             Capsule()
                 .strokeBorder(Color.green.opacity(0.40), lineWidth: 0.75)
         )
-    }
-
-    private var formattedDisplayCode: String {
-        guard let code else { return "••• •••" }
-        return TOTPGenerator.formattedCode(code)
     }
 }
