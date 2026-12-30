@@ -3,7 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>tr</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>tr</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>KeyTick</string>
     <key>CFBundleExecutable</key>
@@ -19,15 +24,15 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.1</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSCameraUsageDescription</key>
-    <string>KeyTick, Google Authenticator ve diğer 2FA uygulamalarındaki QR kodları okumak için kamerayı kullanır. Görüntüler cihazınızdan çıkmaz ve kaydedilmez.</string>
+    <string>KeyTick uses the camera to read QR codes from Google Authenticator and other 2FA apps. Images never leave your Mac and are not saved.</string>
     <key>NSCameraUseContinuityCameraDeviceType</key>
     <true/>
     <key>LSUIElement</key>
@@ -35,9 +40,9 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>© 2026 AlpWare Studio. Tüm hakları saklıdır.</string>
+    <string>© 2026 AlpWare Studio. Licensed under GPL-3.0.</string>
     <key>NSSupportsAutomaticTermination</key>
-    <true/>
+    <false/>
     <key>NSSupportsSuddenTermination</key>
     <false/>
 </dict>

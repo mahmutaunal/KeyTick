@@ -39,7 +39,7 @@ final class AuthenticatorStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(store.accounts.count, 2)
-        XCTAssertEqual(try secrets.loadAllSecrets().count, 2)
+        XCTAssertEqual(try secrets.load().secrets.count, 2)
         XCTAssertEqual(store.code(for: github, at: Date(timeIntervalSince1970: 59)), "94287082")
 
         // Search
@@ -53,7 +53,7 @@ final class AuthenticatorStoreTests: XCTestCase {
         // Delete removes both metadata and secret
         store.deleteAccount(github)
         XCTAssertEqual(store.accounts.count, 1)
-        XCTAssertEqual(try secrets.loadAllSecrets().count, 1)
+        XCTAssertEqual(try secrets.load().secrets.count, 1)
     }
 
     func testBulkImportAndExportRoundTrip() throws {

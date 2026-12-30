@@ -9,9 +9,9 @@ import XCTest
 @MainActor
 final class OrganizationTests: XCTestCase {
     private struct FailingSecretStore: SecretStore {
-        func loadAllSecrets() throws -> [UUID: String] { throw KeychainError.decodingFailed }
-        func replaceAllSecrets(_ secrets: [UUID: String]) throws { XCTFail("Vault must not be overwritten") }
-        func deleteAllSecrets() throws {}
+        func load() throws -> Vault { throw KeychainError.decodingFailed }
+        func save(_ vault: Vault) throws { XCTFail("Vault must not be overwritten") }
+        func delete() throws {}
     }
 
     private func makeStore(
@@ -54,7 +54,7 @@ final class OrganizationTests: XCTestCase {
         store.assignGroup(work.id, to: [a[1].id])
         store.moveAccounts([a[3].id], to: .pinned)
 
-        XCTAssertEqual(store.sections().map(\.title), ["Sabitlenenler", "İş", "Ev", "Diğer"])
+        XCTAssertEqual(store.sections().map(\.title), ["Pinned", "İş", "Ev", "Other"])
         XCTAssertEqual(store.sections().flatMap(\.accounts), store.accounts)
         XCTAssertEqual(titles(store), ["D", "B", "C", "A"])
         XCTAssertEqual(store.filteredAccounts(query: "ev").map(\.displayTitle), ["C"])
@@ -64,7 +64,7 @@ final class OrganizationTests: XCTestCase {
 
         store.deleteGroup(home)
         XCTAssertEqual(store.accounts.count, 4)
-        XCTAssertEqual(store.sections().map(\.title), ["Sabitlenenler", "İş", "Diğer"])
+        XCTAssertEqual(store.sections().map(\.title), ["Pinned", "İş", "Other"])
     }
 
     func testStepMoveStaysInSectionAndSortCanBeUndone() throws {

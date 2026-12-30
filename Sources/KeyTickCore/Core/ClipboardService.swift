@@ -2,61 +2,62 @@
 //  ClipboardService.swift
 //  KeyTick
 //
-//  Secure clipboard helper supporting ConcealedType flag and safe auto-clear.
+//  Copies codes so that they stay on this Mac, out of clipboard histories, and
+//  disappear again.
 //  AlpWare Studio — © 2026
 //
 
 import AppKit
-import Foundation
 
 @MainActor
 public final class ClipboardService {
-    private var clearWorkItem: DispatchWorkItem?
-    private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-    private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private let pasteboard: NSPasteboard
+    private var clearTask: Task<Void, Never>?
+    /// Set while a copied value is waiting to be cleared.
+    private var pendingChangeCount: Int?
 
-    public init() {}
+    public init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clearIfUnchanged() }
+        }
+    }
 
-    public func copySensitive(_ value: String, autoClearAfter seconds: TimeInterval? = 30, markConcealed: Bool = true) {
-        clearWorkItem?.cancel()
-        clearWorkItem = nil
+    public func copySensitive(_ value: String, autoClearAfter seconds: TimeInterval?) {
+        clearTask?.cancel()
+        pendingChangeCount = nil
 
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
+        // Without this, Universal Clipboard offers the code to the user's other Apple devices.
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.setString(value, forType: .string)
-
-        if markConcealed {
-            // Signals clipboard history managers (Maccy, Raycast, 1Password, etc.) not to archive OTP codes.
-            pasteboard.setData(Data(), forType: Self.concealedType)
-            pasteboard.setData(Data(), forType: Self.transientType)
+        // Tells clipboard managers (Maccy, Raycast…) not to keep it.
+        for type in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"] {
+            pasteboard.setData(Data(), forType: NSPasteboard.PasteboardType(type))
         }
 
-        let capturedChangeCount = pasteboard.changeCount
-
-        if let seconds, seconds > 0 {
-            let workItem = DispatchWorkItem { [weak self] in
-                Task { @MainActor in
-                    let current = NSPasteboard.general
-                    if current.changeCount == capturedChangeCount {
-                        current.clearContents()
-                    }
-                    self?.clearWorkItem = nil
-                }
-            }
-            clearWorkItem = workItem
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: workItem)
+        guard let seconds else { return }
+        pendingChangeCount = pasteboard.changeCount
+        clearTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds), clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.clearIfUnchanged()
         }
+    }
+
+    /// Leaves the clipboard alone when something else was copied in the meantime.
+    func clearIfUnchanged() {
+        if pendingChangeCount == pasteboard.changeCount { pasteboard.clearContents() }
+        pendingChangeCount = nil
     }
 
     public func readImageFromClipboard() -> NSImage? {
-        let pasteboard = NSPasteboard.general
-        if let image = NSImage(pasteboard: pasteboard), image.isValid {
-            return image
-        }
-        return nil
+        guard let image = NSImage(pasteboard: pasteboard), image.isValid else { return nil }
+        return image
     }
 
     public func readStringFromClipboard() -> String? {
-        NSPasteboard.general.string(forType: .string)
+        pasteboard.string(forType: .string)
     }
 }

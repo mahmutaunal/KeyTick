@@ -11,18 +11,9 @@ import AppKit
 import KeyTickCore
 import SwiftUI
 
-struct MenuBarIcon: View {
-    let style: MenuBarIconStyle
-
-    var body: some View {
-        switch style {
-        case .badge: Image(nsImage: Self.badge)
-        case .shield: Image(systemName: "lock.shield.fill")
-        case .key: Image(systemName: "key.fill")
-        }
-    }
-
-    private static let badge: NSImage = {
+@MainActor
+enum MenuBarIcon {
+    static let badge: NSImage = {
         let size = NSSize(width: 26, height: 16)
         let image = NSImage(size: size)
         for scale in [1, 2, 3] {

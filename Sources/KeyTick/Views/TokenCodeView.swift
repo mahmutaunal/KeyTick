@@ -39,7 +39,6 @@ struct TokenCodeView: View {
     let store: AuthenticatorStore
     @ObservedObject var clock: PopoverClock
     let account: OTPAccount
-    let showSecondsInRing: Bool
 
     var body: some View {
         let code = store.code(for: account, at: clock.now)
@@ -54,11 +53,10 @@ struct TokenCodeView: View {
 
             CountdownRingView(
                 fraction: Double(remaining) / Double(max(1, account.period)),
-                remainingSeconds: remaining,
-                showNumber: showSecondsInRing
+                remainingSeconds: remaining
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Kod \(code ?? "yok"), \(remaining) saniye kaldı")
+        .accessibilityLabel("Code \(code ?? "–"), \(remaining) seconds left")
     }
 }

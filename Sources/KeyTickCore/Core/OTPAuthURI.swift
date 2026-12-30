@@ -22,21 +22,21 @@ public enum OTPAuthURIError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Geçersiz otpauth bağlantısı."
+            return String(localized: "Invalid otpauth link.")
         case .unsupportedScheme(let scheme):
-            return "Desteklenmeyen bağlantı şeması: \(scheme)."
+            return String(localized: "Unsupported link scheme: \(scheme).")
         case .unsupportedType(let type):
-            return "\(type.uppercased()) türü henüz desteklenmiyor (yalnızca TOTP desteklenir)."
+            return String(localized: "\(type.uppercased()) is not supported (TOTP only).")
         case .missingSecret:
-            return "Gizli anahtar (secret) parametresi eksik."
+            return String(localized: "The secret parameter is missing.")
         case .invalidSecret(let detail):
             return detail
         case .unsupportedAlgorithm(let algo):
-            return "Desteklenmeyen algoritma: \(algo)."
+            return String(localized: "Unsupported algorithm: \(algo).")
         case .invalidDigits(let digits):
-            return "Geçersiz hane sayısı: \(digits)."
+            return String(localized: "Invalid number of digits: \(digits).")
         case .invalidPeriod(let period):
-            return "Geçersiz periyot değeri: \(period)."
+            return String(localized: "Invalid period: \(period).")
         }
     }
 }
@@ -50,12 +50,12 @@ public enum OTPAuthURI {
 
         let scheme = (components.scheme ?? "").lowercased()
         guard scheme == "otpauth" else {
-            throw OTPAuthURIError.unsupportedScheme(scheme.isEmpty ? "yok" : scheme)
+            throw OTPAuthURIError.unsupportedScheme(scheme.isEmpty ? String(localized: "none") : scheme)
         }
 
         let otpType = (components.host ?? "").lowercased()
         guard otpType == "totp" else {
-            throw OTPAuthURIError.unsupportedType(otpType.isEmpty ? "bilinmeyen" : otpType)
+            throw OTPAuthURIError.unsupportedType(otpType.isEmpty ? String(localized: "unknown") : otpType)
         }
 
         var params: [String: String] = [:]
@@ -77,29 +77,9 @@ public enum OTPAuthURI {
             throw OTPAuthURIError.invalidSecret(error.localizedDescription)
         }
 
-        var algorithm: OTPAlgorithm = .sha1
-        if let rawAlgo = params["algorithm"], !rawAlgo.isEmpty {
-            guard let parsedAlgo = OTPAlgorithm(parsing: rawAlgo) else {
-                throw OTPAuthURIError.unsupportedAlgorithm(rawAlgo)
-            }
-            algorithm = parsedAlgo
-        }
-
-        var digits = 6
-        if let rawDigits = params["digits"], !rawDigits.isEmpty {
-            guard let parsedDigits = Int(rawDigits), (6...8).contains(parsedDigits) else {
-                throw OTPAuthURIError.invalidDigits(rawDigits)
-            }
-            digits = parsedDigits
-        }
-
-        var period = 30
-        if let rawPeriod = params["period"], !rawPeriod.isEmpty {
-            guard let parsedPeriod = Int(rawPeriod), (10...120).contains(parsedPeriod) else {
-                throw OTPAuthURIError.invalidPeriod(rawPeriod)
-            }
-            period = parsedPeriod
-        }
+        let (algorithm, digits, period) = try codeParameters(
+            algorithm: params["algorithm"], digits: params["digits"], period: params["period"]
+        )
 
         let (labelIssuer, labelAccount) = splitLabel(components.path)
         let paramIssuer = params["issuer"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -117,6 +97,29 @@ public enum OTPAuthURI {
             status: .ready,
             isSelected: true
         )
+    }
+
+    /// Missing values get the TOTP defaults. Anything KeyTick cannot honour is an error:
+    /// quietly using another value would produce wrong codes.
+    static func codeParameters(
+        algorithm rawAlgorithm: String?, digits rawDigits: String?, period rawPeriod: String?
+    ) throws -> (algorithm: OTPAlgorithm, digits: Int, period: Int) {
+        func value(_ raw: String?) -> String? { raw?.isEmpty == false ? raw : nil }
+
+        var result = (algorithm: OTPAlgorithm.sha1, digits: 6, period: 30)
+        if let raw = value(rawAlgorithm) {
+            guard let algorithm = OTPAlgorithm(parsing: raw) else { throw OTPAuthURIError.unsupportedAlgorithm(raw) }
+            result.algorithm = algorithm
+        }
+        if let raw = value(rawDigits) {
+            guard let digits = Int(raw), (6...8).contains(digits) else { throw OTPAuthURIError.invalidDigits(raw) }
+            result.digits = digits
+        }
+        if let raw = value(rawPeriod) {
+            guard let period = Int(raw), (10...120).contains(period) else { throw OTPAuthURIError.invalidPeriod(raw) }
+            result.period = period
+        }
+        return result
     }
 
     /// Generates an Ente Auth & RFC-compatible `otpauth://totp/...` URI for export.

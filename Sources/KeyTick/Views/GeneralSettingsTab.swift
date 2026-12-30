@@ -15,6 +15,8 @@ import SwiftUI
 struct GeneralSettingsTab: View {
     @ObservedObject var store: AuthenticatorStore
     @ObservedObject var navigation: AppNavigationState
+    @ObservedObject var lock: AppLock
+    @ObservedObject private var updates = UpdateChecker.shared
 
     @State private var launchAtLogin: Bool = (SMAppService.mainApp.status == .enabled)
     @State private var loginItemMessage: String?
@@ -25,16 +27,16 @@ struct GeneralSettingsTab: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Genel")
+                    Text("General")
                         .font(.title2.weight(.bold))
-                    Text("Başlangıç, pano güvenliği, görünüm ve yedekleme tercihleri.")
+                    Text("Startup, security, appearance and backup preferences.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 18)
 
-                glassSection(title: "Başlangıç", icon: "power") {
-                    Toggle("macOS açılışında KeyTick'i başlat", isOn: $launchAtLogin)
+                glassSection(title: String(localized: "Startup"), icon: "power") {
+                    Toggle("Launch KeyTick at login", isOn: $launchAtLogin)
                         .onChange(of: launchAtLogin) { _, newValue in
                             updateLaunchAtLogin(enabled: newValue)
                         }
@@ -45,65 +47,84 @@ struct GeneralSettingsTab: View {
                     }
                 }
 
-                glassSection(title: "Güvenlik & Pano", icon: "lock.shield") {
-                    Toggle("Kopyalanan kodu 30 saniye sonra panodan temizle", isOn: $store.autoClearClipboard)
-                    Divider().opacity(0.35)
-                    Toggle("Kodu gizli (ConcealedType) olarak işaretle", isOn: $store.markClipboardConcealed)
-                    Text("Gizli işaret, pano yöneticilerinin (Raycast, Maccy vb.) 2FA kodlarınızı geçmişe kaydetmesini önler.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                glassSection(title: String(localized: "Shortcut"), icon: "keyboard") {
+                    HotKeyRecorder()
                 }
 
-                glassSection(title: "Görünüm", icon: "sparkles") {
-                    HStack {
-                        Text("Menü çubuğu simgesi")
-                        Spacer()
-                        Picker("Menü çubuğu simgesi", selection: $store.menuBarIconStyle) {
-                            ForEach(MenuBarIconStyle.allCases) { style in
-                                Label {
-                                    Text(style.title)
-                                } icon: {
-                                    MenuBarIcon(style: style)
-                                }
-                                .labelStyle(.titleAndIcon)
-                                .tag(style)
+                glassSection(title: String(localized: "Lock"), icon: "touchid") {
+                    Toggle("Require Touch ID or password to show codes", isOn: Binding(
+                        get: { lock.isEnabled },
+                        set: { enabled in Task { await lock.setEnabled(enabled) } }
+                    ))
+                    if lock.isEnabled {
+                        Divider().opacity(0.35)
+                        HStack {
+                            Text("Lock after closing")
+                            Spacer()
+                            Picker("Lock after closing", selection: $lock.delay) {
+                                ForEach(AutoLockDelay.allCases) { Text($0.title).tag($0) }
                             }
+                            .labelsHidden()
+                            .fixedSize()
                         }
-                        .labelsHidden()
-                        .fixedSize()
                     }
-                    Divider().opacity(0.35)
-                    Toggle("Satırlarda hesap / e-posta alt başlığını göster", isOn: $store.showAccountSubtitle)
-                    Divider().opacity(0.35)
-                    Toggle("Geri sayım halkası içinde saniye sayısını göster", isOn: $store.showSecondsInRing)
                 }
 
-                glassSection(title: "Yedekleme", icon: "square.and.arrow.up") {
+                glassSection(title: String(localized: "Clipboard"), icon: "doc.on.clipboard") {
+                    Toggle("Clear copied codes from the clipboard after 30 seconds", isOn: $store.autoClearClipboard)
+                }
+
+                glassSection(title: String(localized: "Appearance"), icon: "sparkles") {
+                    Toggle("Show account / email under the title", isOn: $store.showAccountSubtitle)
+                }
+
+                glassSection(title: String(localized: "Backup"), icon: "square.and.arrow.up") {
                     HStack {
-                        Text("Parolalı yedek alın veya hesapları telefonunuza taşıyın.")
+                        Text("Create an encrypted backup or move accounts to your phone.")
                             .font(.callout)
                         Spacer()
-                        Button("Dışa Aktar…") {
+                        Button("Export…") {
                             navigation.selectedSettingsTab = .export
                         }
-                        .liquidGlassButton(prominent: false)
+                        .liquidGlassButton()
                     }
                 }
 
-                glassSection(title: "Tehlikeli Bölge", icon: "exclamationmark.triangle", tint: Color.red.opacity(0.08)) {
+                glassSection(title: String(localized: "Updates"), icon: "arrow.triangle.2.circlepath") {
+                    Toggle("Check for updates once a day", isOn: $updates.checksAutomatically)
+                    Text("Asks GitHub for the latest version number. No account data is sent.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Divider().opacity(0.35)
+                    HStack {
+                        Text(updateStatus)
+                            .font(.callout)
+                        Spacer()
+                        if let update = updates.available {
+                            Button("Open Download Page") { NSWorkspace.shared.open(update.pageURL) }
+                                .liquidGlassButton(prominent: true)
+                        } else {
+                            Button("Check Now") { Task { await updates.check() } }
+                                .liquidGlassButton()
+                                .disabled(updates.state == .checking)
+                        }
+                    }
+                }
+
+                glassSection(title: String(localized: "Danger Zone"), icon: "exclamationmark.triangle", tint: Color.red.opacity(0.08)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Tüm Hesapları Sil")
+                            Text("Delete All Accounts")
                                 .font(.callout.weight(.medium))
-                            Text("Keychain'deki tüm gizli anahtarları ve hesap kayıtlarını kalıcı olarak temizler.")
+                            Text("Permanently removes every secret key and account record.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Tümünü Sil", role: .destructive) {
+                        Button("Delete All", role: .destructive) {
                             showDeleteAllConfirmation = true
                         }
-                        .liquidGlassButton(prominent: false, tint: .red)
+                        .liquidGlassButton(tint: .red)
                         .disabled(store.accounts.isEmpty)
                     }
                 }
@@ -120,9 +141,7 @@ struct GeneralSettingsTab: View {
                     .padding(.vertical, 10)
                     .liquidGlass(
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                        variant: .clear,
-                        tint: Color.green.opacity(0.14),
-                        rimHighlight: 0.25
+                        tint: Color.green.opacity(0.14)
                     )
                 }
             }
@@ -130,16 +149,29 @@ struct GeneralSettingsTab: View {
             .padding(.bottom, 22)
         }
         .confirmationDialog(
-            "Tüm hesaplar silinsin mi?",
-            isPresented: $showDeleteAllConfirmation
+            "Delete all accounts?",
+            isPresented: $showDeleteAllConfirmation.hidden(by: lock)
         ) {
-            Button("Tümünü Kalıcı Olarak Sil", role: .destructive) {
+            Button("Permanently Delete All", role: .destructive) {
                 store.deleteAllAccounts()
-                feedbackMessage = "Tüm hesaplar ve Keychain kayıtları silindi."
+                feedbackMessage = String(localized: "All accounts and Keychain records were deleted.")
             }
-            Button("Vazgeç", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Bu işlem geri alınamaz. Önce yedeğinizi dışa aktardığınızdan emin olun.")
+            Text("This cannot be undone. Make sure you have exported a backup first.")
+        }
+    }
+
+    private var updateStatus: String {
+        if let update = updates.available {
+            return String(localized: "KeyTick \(update.version) is available.")
+        }
+        switch updates.state {
+        case .idle: return String(localized: "Installed version: \(AppBranding.version)")
+        case .checking: return String(localized: "Checking…")
+        case .upToDate: return String(localized: "KeyTick is up to date.")
+        case .noRelease: return String(localized: "No release has been published yet.")
+        case .failed: return String(localized: "Could not check for updates. Try again later.")
         }
     }
 
@@ -167,9 +199,7 @@ struct GeneralSettingsTab: View {
             .padding(14)
             .liquidGlass(
                 in: RoundedRectangle(cornerRadius: 15, style: .continuous),
-                variant: .clear,
-                tint: tint,
-                rimHighlight: 0.22
+                tint: tint
             )
         }
     }
@@ -178,13 +208,13 @@ struct GeneralSettingsTab: View {
         do {
             if enabled {
                 try SMAppService.mainApp.register()
-                loginItemMessage = "Açılışta otomatik başlatma etkinleştirildi."
+                loginItemMessage = String(localized: "KeyTick will launch at login.")
             } else {
                 try SMAppService.mainApp.unregister()
-                loginItemMessage = "Açılışta otomatik başlatma kapatıldı."
+                loginItemMessage = String(localized: "KeyTick will no longer launch at login.")
             }
         } catch {
-            loginItemMessage = "Not: Uygulamayı /Applications klasörüne taşıdıktan sonra tekrar deneyin (\(error.localizedDescription))."
+            loginItemMessage = String(localized: "Move the app to /Applications and try again (\(error.localizedDescription)).")
             launchAtLogin = (SMAppService.mainApp.status == .enabled)
         }
     }

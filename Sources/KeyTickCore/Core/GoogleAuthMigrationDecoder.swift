@@ -18,13 +18,13 @@ public enum GoogleAuthMigrationError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURI:
-            return "Geçersiz Google Authenticator aktarım bağlantısı."
+            return String(localized: "Invalid Google Authenticator export link.")
         case .missingPayload:
-            return "Aktarım bağlantısında veri (data) parametresi bulunamadı."
+            return String(localized: "The export link has no data parameter.")
         case .invalidBase64:
-            return "Aktarım verisi Base64 olarak çözümlenemedi."
+            return String(localized: "The export data is not valid Base64.")
         case .malformedProtobuf:
-            return "Google Authenticator aktarım verisi bozuk veya okunamıyor."
+            return String(localized: "The Google Authenticator export data is damaged or unreadable.")
         }
     }
 }
@@ -146,76 +146,39 @@ public enum GoogleAuthMigrationDecoder {
             parsedAccount = suffix
         }
 
-        let secretBase32 = Base32.encode(secretBytes, includePadding: false)
-
-        // Field 6: OtpType (0=UNSPECIFIED, 1=HOTP, 2=TOTP)
-        if rawType == 1 {
-            return ImportedOTPEntry(
-                issuer: parsedIssuer.isEmpty ? parsedAccount : parsedIssuer,
-                accountName: parsedIssuer.isEmpty ? "" : parsedAccount,
-                secretBase32: secretBase32,
-                algorithm: .sha1,
-                digits: 6,
-                period: 30,
-                sourceLabel: sourceLabel,
-                status: .skipped(reason: "HOTP (sayaç tabanlı) desteklenmiyor"),
-                isSelected: false
-            )
+        func rejected(_ status: ImportedOTPEntry.Status) -> ImportedOTPEntry {
+            .rejected(status, issuer: parsedIssuer, accountName: parsedAccount, sourceLabel: sourceLabel)
         }
 
-        // Field 4: Algorithm (0=UNSPECIFIED/SHA1, 1=SHA1, 2=SHA256, 3=SHA512, 4=MD5)
-        let algorithm: OTPAlgorithm
-        switch rawAlgorithm {
-        case 0, 1: algorithm = .sha1
-        case 2: algorithm = .sha256
-        case 3: algorithm = .sha512
-        case 4:
-            return ImportedOTPEntry(
-                issuer: parsedIssuer.isEmpty ? parsedAccount : parsedIssuer,
-                accountName: parsedIssuer.isEmpty ? "" : parsedAccount,
-                secretBase32: secretBase32,
-                algorithm: .sha1,
-                digits: 6,
-                period: 30,
-                sourceLabel: sourceLabel,
-                status: .skipped(reason: "MD5 algoritması desteklenmiyor"),
-                isSelected: false
-            )
-        default:
-            algorithm = .sha1
+        // Field 6: OtpType (0 = unspecified, 1 = HOTP, 2 = TOTP)
+        guard rawType != 1 else {
+            return rejected(.skipped(reason: String(localized: "HOTP (counter-based) is not supported")))
         }
 
-        // Field 5: DigitCount (0=UNSPECIFIED/6, 1=SIX, 2=EIGHT)
-        let digits: Int
-        switch rawDigits {
-        case 2: digits = 8
-        default: digits = 6
+        // Field 4: Algorithm (0 = unspecified, 1 = SHA1, 2 = SHA256, 3 = SHA512, 4 = MD5)
+        let algorithms: [UInt64: OTPAlgorithm] = [0: .sha1, 1: .sha1, 2: .sha256, 3: .sha512]
+        guard let algorithm = algorithms[rawAlgorithm] else {
+            let error = OTPAuthURIError.unsupportedAlgorithm(rawAlgorithm == 4 ? "MD5" : String(rawAlgorithm))
+            return rejected(.skipped(reason: error.localizedDescription))
+        }
+
+        // Field 5: DigitCount (0 = unspecified, 1 = six, 2 = eight)
+        let digitCounts: [UInt64: Int] = [0: 6, 1: 6, 2: 8]
+        guard let digits = digitCounts[rawDigits] else {
+            return rejected(.invalid(reason: OTPAuthURIError.invalidDigits(String(rawDigits)).localizedDescription))
         }
 
         guard !secretBytes.isEmpty else {
-            return ImportedOTPEntry(
-                issuer: parsedIssuer.isEmpty ? parsedAccount : parsedIssuer,
-                accountName: parsedIssuer.isEmpty ? "" : parsedAccount,
-                secretBase32: "",
-                algorithm: algorithm,
-                digits: digits,
-                period: 30,
-                sourceLabel: sourceLabel,
-                status: .invalid(reason: "Gizli anahtar boş"),
-                isSelected: false
-            )
+            return rejected(.invalid(reason: String(localized: "Empty secret key")))
         }
 
         return ImportedOTPEntry(
             issuer: parsedIssuer.isEmpty ? parsedAccount : parsedIssuer,
             accountName: parsedIssuer.isEmpty ? "" : parsedAccount,
-            secretBase32: secretBase32,
+            secretBase32: Base32.encode(secretBytes),
             algorithm: algorithm,
             digits: digits,
-            period: 30,
-            sourceLabel: sourceLabel,
-            status: .ready,
-            isSelected: true
+            sourceLabel: sourceLabel
         )
     }
 

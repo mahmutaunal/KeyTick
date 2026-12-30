@@ -15,9 +15,12 @@ import SwiftUI
 struct MenuBarContentView: View {
     @ObservedObject var store: AuthenticatorStore
     @ObservedObject var navigation: AppNavigationState
+    @ObservedObject var lock: AppLock
+    /// True when shown by the global shortcut instead of the menu bar icon.
+    var isQuickPanel = false
+    @ObservedObject private var updates = UpdateChecker.shared
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var searchText: String = ""
@@ -27,6 +30,7 @@ struct MenuBarContentView: View {
     @State private var copiedAccountID: UUID?
     @State private var copyFeedbackTask: Task<Void, Never>?
     @State private var hostWindow: NSWindow?
+    @State private var didAskToUnlock = false
 
     @FocusState private var isSearchFocused: Bool
 
@@ -48,37 +52,52 @@ struct MenuBarContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            searchHeader
-
-            if let errorMessage = store.lastErrorMessage {
-                errorBanner(errorMessage)
-            }
-
-            if store.accounts.isEmpty {
-                emptyVaultView
-            } else if sections.isEmpty {
-                noMatchesView
+        Group {
+            if lock.isLocked {
+                LockView(lock: lock, onUnlock: unlock)
             } else {
-                accountList
-            }
+                VStack(spacing: 0) {
+                    searchHeader
 
-            footerDock
+                    if let errorMessage = store.lastErrorMessage {
+                        errorBanner(errorMessage)
+                    }
+
+                    if store.accounts.isEmpty {
+                        emptyVaultView
+                    } else if sections.isEmpty {
+                        noMatchesView
+                    } else {
+                        accountList
+                    }
+
+                    footerDock
+                }
+            }
         }
         .frame(width: 358)
-        .popoverGlassBackdrop()
+        .popoverBackdrop()
         .background(
             WindowObserver(
                 onAttach: { window in
                     hostWindow = window
+                    if !isQuickPanel { QuickPanel.shared.menuWindow = window }
                     window.isOpaque = false
                     window.backgroundColor = .clear
                 },
                 onDidBecomeKey: {
                     focusSearchField()
+                    // Ask right away; pressing a button first would be a wasted click.
+                    // Once per opening, or a cancelled prompt would come straight back.
+                    if lock.isLocked, !didAskToUnlock, !lock.isAuthenticating {
+                        didAskToUnlock = true
+                        unlock()
+                    }
                 },
                 onVisibilityChange: { isVisible in
                     clock.setRunning(isVisible)
+                    lock.setWindow(isQuickPanel ? "panel" : "popover", visible: isVisible)
+                    if !isVisible, !lock.isAuthenticating { didAskToUnlock = false }
                 }
             )
         )
@@ -105,7 +124,7 @@ struct MenuBarContentView: View {
         }
         .onKeyPress(.return) {
             let items = filteredAccounts
-            guard !items.isEmpty else { return .ignored }
+            guard !lock.isLocked, !items.isEmpty else { return .ignored }
             let clamped = max(0, min(items.count - 1, selectedIndex))
             handleCopyAndClose(account: items[clamped])
             return .handled
@@ -129,7 +148,7 @@ struct MenuBarContentView: View {
                 .foregroundStyle(isSearchFocused ? Color.accentColor : Color.secondary)
                 .animation(.easeOut(duration: 0.16), value: isSearchFocused)
 
-            TextField("Servis veya hesap ara…", text: $searchText)
+            TextField("Search service or account…", text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, weight: .medium))
                 .focused($isSearchFocused)
@@ -150,7 +169,7 @@ struct MenuBarContentView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Aramayı temizle")
+                .help("Clear search")
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -158,10 +177,7 @@ struct MenuBarContentView: View {
         .padding(.vertical, 9)
         .liquidGlass(
             in: Capsule(),
-            variant: .regular,
-            tint: isSearchFocused ? Color.accentColor.opacity(colorScheme == .dark ? 0.10 : 0.06) : nil,
-            interactive: true,
-            rimHighlight: isSearchFocused ? 0.45 : 0.18
+            tint: isSearchFocused ? Color.accentColor.opacity(colorScheme == .dark ? 0.10 : 0.06) : nil
         )
         .overlay(
             Capsule()
@@ -199,7 +215,6 @@ struct MenuBarContentView: View {
                                 clock: clock,
                                 account: account,
                                 showSubtitle: store.showAccountSubtitle,
-                                showSecondsInRing: store.showSecondsInRing,
                                 isKeyboardSelected: account.id == selectedID && isSearchFocused && copiedAccountID == nil,
                                 isCopied: copiedAccountID == account.id,
                                 onTap: {
@@ -208,7 +223,7 @@ struct MenuBarContentView: View {
                                 onEdit: {
                                     closePopover()
                                     navigation.accountToEdit = account.id
-                                    navigation.showSettings(tab: .accounts, openWindow: openWindow)
+                                    navigation.showSettings(tab: .accounts)
                                 },
                                 onDelete: {
                                     confirmDeletion(of: account)
@@ -264,7 +279,7 @@ struct MenuBarContentView: View {
                 }
             } label: { label }
             .buttonStyle(.plain)
-            .help(group.isCollapsed ? "Grubu aç" : "Grubu daralt")
+            .help(group.isCollapsed ? String(localized: "Expand group") : String(localized: "Collapse group"))
         } else {
             label
         }
@@ -295,16 +310,14 @@ struct MenuBarContentView: View {
                     .frame(width: 54, height: 54)
                     .liquidGlass(
                         in: Circle(),
-                        variant: .regular,
-                        tint: Color.accentColor.opacity(0.12),
-                        rimHighlight: 0.35
+                        tint: Color.accentColor.opacity(0.12)
                     )
             }
 
             VStack(spacing: 5) {
-                Text("Henüz 2FA hesabı yok")
+                Text("No 2FA accounts yet")
                     .font(.system(size: 14, weight: .semibold))
-                Text("Google Authenticator'daki aktarım QR kodunu Mac'inizin kamerasına gösterin, hesaplarınız saniyeler içinde gelsin.")
+                Text("Show the Google Authenticator export QR code to your Mac's camera and your accounts arrive in seconds.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -315,9 +328,9 @@ struct MenuBarContentView: View {
                 HStack(spacing: 8) {
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
+                        navigation.showSettings(tab: .import, openCamera: true)
                     } label: {
-                        Label("Kamerayla Tara", systemImage: "camera.viewfinder")
+                        Label("Scan with Camera", systemImage: "camera.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .liquidGlassButton(prominent: true)
@@ -325,12 +338,12 @@ struct MenuBarContentView: View {
 
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .accounts, openAddSheet: true, openWindow: openWindow)
+                        navigation.showSettings(tab: .accounts, openAddSheet: true)
                     } label: {
-                        Label("Ekle", systemImage: "plus")
+                        Label("Add", systemImage: "plus")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
                     .controlSize(.small)
                 }
             }
@@ -338,11 +351,7 @@ struct MenuBarContentView: View {
         .padding(.vertical, 24)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .liquidGlass(
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-            variant: .clear,
-            rimHighlight: 0.22
-        )
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
@@ -352,17 +361,13 @@ struct MenuBarContentView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("“\(searchText)” için sonuç bulunamadı")
+            Text("No results for “\(searchText)”")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 28)
         .frame(maxWidth: .infinity)
-        .liquidGlass(
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-            variant: .clear,
-            rimHighlight: 0.16
-        )
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
@@ -377,7 +382,7 @@ struct MenuBarContentView: View {
                 .foregroundStyle(.primary)
                 .lineLimit(3)
             Spacer()
-            Button(store.isVaultLoaded ? "Kapat" : "Tekrar Dene") {
+            Button(store.isVaultLoaded ? String(localized: "Dismiss") : String(localized: "Try Again")) {
                 if store.isVaultLoaded {
                     store.lastErrorMessage = nil
                 } else {
@@ -390,9 +395,7 @@ struct MenuBarContentView: View {
         .padding(.vertical, 8)
         .liquidGlass(
             in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            variant: .clear,
-            tint: Color.orange.opacity(0.18),
-            rimHighlight: 0.24
+            tint: Color.orange.opacity(0.18)
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
@@ -421,9 +424,7 @@ struct MenuBarContentView: View {
                 .padding(.vertical, 6)
                 .liquidGlass(
                     in: Capsule(),
-                    variant: .clear,
-                    tint: copiedAccountID != nil ? Color.green.opacity(0.16) : nil,
-                    rimHighlight: 0.18
+                    tint: copiedAccountID != nil ? Color.green.opacity(0.16) : nil
                 )
 
                 Spacer()
@@ -432,7 +433,7 @@ struct MenuBarContentView: View {
                 HStack(spacing: 2) {
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
+                        navigation.showSettings(tab: .import, openCamera: true)
                     } label: {
                         Image(systemName: "camera.viewfinder")
                             .font(.system(size: 12, weight: .semibold))
@@ -441,11 +442,11 @@ struct MenuBarContentView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Kamerayla QR tara")
+                    .help("Scan QR with camera")
 
                     Button {
                         closePopover()
-                        navigation.showSettings(tab: .accounts, openWindow: openWindow)
+                        navigation.showSettings(tab: .accounts)
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 12, weight: .semibold))
@@ -455,36 +456,53 @@ struct MenuBarContentView: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(",", modifiers: .command)
-                    .help("Ayarlar (⌘,)")
+                    .help("Settings (⌘,)")
 
                     Menu {
-                        Button("Ayarlar…") {
-                            closePopover()
-                            navigation.showSettings(tab: .accounts, openWindow: openWindow)
+                        if let update = updates.available {
+                            Button("KeyTick \(update.version) Is Available…") {
+                                closePopover()
+                                NSWorkspace.shared.open(update.pageURL)
+                            }
+                            Divider()
                         }
-                        Button("Kamerayla QR Tara…") {
+                        Button("Settings…") {
                             closePopover()
-                            navigation.showSettings(tab: .import, openCamera: true, openWindow: openWindow)
+                            navigation.showSettings(tab: .accounts)
                         }
-                        Button("Dosyadan İçe Aktar…") {
+                        Button("Scan QR with Camera…") {
                             closePopover()
-                            navigation.showSettings(tab: .import, openWindow: openWindow)
+                            navigation.showSettings(tab: .import, openCamera: true)
                         }
-                        Button("Dışa Aktar…") {
+                        Button("Read QR from Screen…") {
                             closePopover()
-                            navigation.showSettings(tab: .export, openWindow: openWindow)
+                            navigation.showSettings(tab: .import, scanScreen: true)
                         }
-                        Button("Yeni Hesap Ekle…") {
+                        Button("Import from File…") {
                             closePopover()
-                            navigation.showSettings(tab: .accounts, openAddSheet: true, openWindow: openWindow)
+                            navigation.showSettings(tab: .import)
+                        }
+                        Button("Export…") {
+                            closePopover()
+                            navigation.showSettings(tab: .export)
+                        }
+                        Button("Add Account…") {
+                            closePopover()
+                            navigation.showSettings(tab: .accounts, openAddSheet: true)
                         }
                         Divider()
-                        Button("KeyTick Hakkında") {
+                        Button("About KeyTick") {
                             closePopover()
-                            navigation.showSettings(tab: .about, openWindow: openWindow)
+                            navigation.showSettings(tab: .about)
                         }
                         Divider()
-                        Button("KeyTick'ten Çık") {
+                        if lock.isEnabled {
+                            Button("Lock Now") {
+                                closePopover()
+                                lock.lockNow()
+                            }
+                        }
+                        Button("Quit KeyTick") {
                             NSApp.terminate(nil)
                         }
                         .keyboardShortcut("q", modifiers: .command)
@@ -498,16 +516,11 @@ struct MenuBarContentView: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 28, height: 24)
-                    .help("Daha fazla")
+                    .help("More")
                 }
                 .padding(.horizontal, 5)
                 .padding(.vertical, 3)
-                .liquidGlass(
-                    in: Capsule(),
-                    variant: .regular,
-                    interactive: true,
-                    rimHighlight: 0.24
-                )
+                .liquidGlass(in: Capsule())
             }
         }
         .padding(.horizontal, 12)
@@ -517,19 +530,28 @@ struct MenuBarContentView: View {
 
     private var footerStatusText: String {
         if copiedAccountID != nil {
-            return "Kopyalandı ✓"
+            return String(localized: "Copied ✓")
         }
         if store.accounts.isEmpty {
             return "KeyTick · AlpWare Studio"
         }
         let count = sections.reduce(0) { $0 + $1.accounts.count }
         if !isSearching {
-            return "\(count) hesap"
+            return accountCountText(count)
         }
-        return "\(count) sonuç"
+        return count == 1 ? String(localized: "1 result") : String(localized: "\(count) results")
     }
 
     // MARK: - Actions
+
+    /// The system dialog takes focus and thereby closes the popover, so bring it back.
+    private func unlock() {
+        guard !lock.isAuthenticating else { return }
+        Task {
+            guard await lock.unlock() else { return }
+            QuickPanel.shared.open()
+        }
+    }
 
     private func focusSearchField() {
         selectedIndex = 0
@@ -565,16 +587,20 @@ struct MenuBarContentView: View {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "“\(account.displayTitle)” silinsin mi?"
-        alert.informativeText = "Gizli anahtar Keychain'den kalıcı olarak silinir. Bu hesapta 2FA açıksa giriş yapamayabilirsiniz."
-        alert.addButton(withTitle: "Vazgeç")
-        alert.addButton(withTitle: "Sil").hasDestructiveAction = true
+        alert.messageText = String(localized: "Delete “\(account.displayTitle)”?")
+        alert.informativeText = String(localized: "The secret key is permanently removed from Keychain. If 2FA is still on for this account, you may be locked out.")
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Delete")).hasDestructiveAction = true
         if alert.runModal() == .alertSecondButtonReturn {
             store.deleteAccount(account)
         }
     }
 
     private func closePopover() {
+        if isQuickPanel {
+            QuickPanel.shared.close()
+            return
+        }
         dismiss()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(25))

@@ -68,15 +68,6 @@ public enum TOTPGenerator {
         return safePeriod - normalizedElapsed
     }
 
-    /// Remaining fractional progress in `(0, 1]` for smooth countdown rings.
-    public static func remainingFraction(at date: Date = Date(), period: Int = 30) -> Double {
-        let safePeriod = Double(max(1, period))
-        let mod = date.timeIntervalSince1970.truncatingRemainder(dividingBy: safePeriod)
-        let elapsed = mod < 0 ? mod + safePeriod : mod
-        let remaining = safePeriod - elapsed
-        return max(0.0, min(1.0, remaining / safePeriod))
-    }
-
     /// Formats digits for crisp readability (e.g., `123456` -> `123 456`).
     public static func formattedCode(_ code: String) -> String {
         switch code.count {

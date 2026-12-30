@@ -11,8 +11,8 @@ public enum AppBranding {
     public static let appName = "KeyTick"
     public static let studioName = "AlpWare Studio"
     public static let bundleIdentifier = "com.alpwarestudio.KeyTick"
-    public static let version = "1.1.1"
-    public static let build = "3"
+    /// From Info.plist, the single place where the version is written.
+    public static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     public static let copyright = "© 2026 AlpWare Studio"
     public static let keychainService = "com.alpwarestudio.KeyTick.vault"
     public static let keychainAccount = "totp-secrets-v1"
@@ -50,7 +50,7 @@ public enum OTPAlgorithm: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
-/// User-defined section used to organize accounts ("İş", "Kişisel"…).
+/// User-defined section used to organize accounts ("Work", "Personal"…).
 public struct OTPGroup: Identifiable, Codable, Equatable, Hashable, Sendable {
     public static let colorCount = 8
 
@@ -154,7 +154,7 @@ public struct OTPAccount: Identifiable, Codable, Equatable, Hashable, Sendable {
         if !accountName.isEmpty {
             return accountName
         }
-        return "Bilinmeyen Servis"
+        return String(localized: "Unknown service")
     }
 
     public var displaySubtitle: String? {
@@ -268,6 +268,20 @@ public struct ImportedOTPEntry: Identifiable, Equatable, Sendable {
         self.isPinned = isPinned
     }
 
+    /// An entry that is only listed to say why it cannot be imported.
+    static func rejected(
+        _ status: Status, issuer: String, accountName: String = "", sourceLabel: String
+    ) -> ImportedOTPEntry {
+        ImportedOTPEntry(
+            issuer: issuer.isEmpty ? accountName : issuer,
+            accountName: issuer.isEmpty ? "" : accountName,
+            secretBase32: "",
+            sourceLabel: sourceLabel,
+            status: status,
+            isSelected: false
+        )
+    }
+
     public var signature: DuplicateSignature {
         DuplicateSignature(secretBase32: secretBase32, issuer: issuer, accountName: accountName)
     }
@@ -276,7 +290,7 @@ public struct ImportedOTPEntry: Identifiable, Equatable, Sendable {
         if let customTitle { return customTitle }
         if !issuer.isEmpty { return issuer }
         if !accountName.isEmpty { return accountName }
-        return "Bilinmeyen Servis"
+        return String(localized: "Unknown service")
     }
 
     public func toAccount(sortOrder: Int = 0, groupID: UUID? = nil) -> OTPAccount {

@@ -15,6 +15,8 @@ import SwiftUI
 enum DemoMode {
     static let isEnabled = CommandLine.arguments.contains("--demo")
 
+    @MainActor static let defaults = UserDefaults(suiteName: "com.alpwarestudio.KeyTick.demo") ?? .standard
+
     static var initialTab: SettingsTab? {
         guard isEnabled, let index = CommandLine.arguments.firstIndex(of: "--tab"),
               CommandLine.arguments.indices.contains(index + 1) else { return nil }
@@ -23,8 +25,6 @@ enum DemoMode {
 
     @MainActor
     static func makeStore() -> AuthenticatorStore {
-        let suite = "com.alpwarestudio.KeyTick.demo"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
         let store = AuthenticatorStore(
             secretStore: InMemorySecretStore(),
             metadataStore: InMemoryAccountMetadataStore(),
@@ -33,11 +33,11 @@ enum DemoMode {
         guard !CommandLine.arguments.contains("--empty") else { return store }
 
         do {
-            let work = try store.addGroup(name: "İş", colorIndex: 0)
-            let finance = try store.addGroup(name: "Finans", colorIndex: 1)
-            _ = try store.addGroup(name: "Kişisel", colorIndex: 4)
+            let work = try store.addGroup(name: "Work", colorIndex: 0)
+            let finance = try store.addGroup(name: "Finance", colorIndex: 1)
+            _ = try store.addGroup(name: "Personal", colorIndex: 4)
             let samples: [(String, String, String?, UUID?)] = [
-                ("GitHub", "demo@example.com", "Şirket GitHub", work.id),
+                ("GitHub", "demo@example.com", "Company GitHub", work.id),
                 ("AWS", "root@example.com", nil, work.id),
                 ("Slack", "demo@example.com", nil, work.id),
                 ("Binance", "demo@example.com", nil, finance.id),
@@ -58,7 +58,7 @@ enum DemoMode {
             if CommandLine.arguments.contains("--many") {
                 for index in 0..<20 {
                     try store.addAccount(
-                        issuer: "Servis \(index + 1)",
+                        issuer: "Service \(index + 1)",
                         accountName: "demo\(index)@example.com",
                         secretBase32: Base32.encode(Data("demo-many-\(index)".utf8)),
                         groupID: index.isMultiple(of: 3) ? work.id : nil
@@ -76,19 +76,26 @@ enum DemoMode {
 struct DemoWindowOpener: ViewModifier {
     let store: AuthenticatorStore
     let navigation: AppNavigationState
+    let lock: AppLock
     @State private var popoverWindow: NSWindow?
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
         content.task {
             if let tab = DemoMode.initialTab {
-                navigation.showSettings(tab: tab, openWindow: openWindow)
+                navigation.openWindow = openWindow
+                navigation.showSettings(tab: tab)
+            }
+            // `--panel`: what the global shortcut opens.
+            if DemoMode.isEnabled, CommandLine.arguments.contains("--panel") {
+                try? await Task.sleep(for: .seconds(1))
+                QuickPanel.shared.toggle()
             }
             // `--popover`: the menu bar content in a normal window, for profiling.
             if DemoMode.isEnabled, CommandLine.arguments.contains("--popover") {
                 let window = NSWindow(
                     contentViewController: NSHostingController(
-                        rootView: MenuBarContentView(store: store, navigation: navigation)
+                        rootView: MenuBarContentView(store: store, navigation: navigation, lock: lock)
                     )
                 )
                 window.title = "KeyTick Demo"

@@ -4,7 +4,7 @@
 //
 //  Floating Liquid Glass token card displaying luminous monogram orb,
 //  service name, tabular 6-digit code, circular countdown ring, and
-//  emerald glass morph confirmation ('Kopyalandı').
+//  emerald glass morph confirmation ('Copied').
 //  AlpWare Studio — © 2026
 //
 
@@ -16,7 +16,6 @@ struct TokenRowView: View {
     let clock: PopoverClock
     let account: OTPAccount
     let showSubtitle: Bool
-    let showSecondsInRing: Bool
     let isKeyboardSelected: Bool
     let isCopied: Bool
     let onTap: () -> Void
@@ -78,8 +77,7 @@ struct TokenRowView: View {
                     TokenCodeView(
                         store: store,
                         clock: clock,
-                        account: account,
-                        showSecondsInRing: showSecondsInRing
+                        account: account
                     )
                     .transition(.opacity)
                 }
@@ -104,14 +102,14 @@ struct TokenRowView: View {
             Button {
                 onTap()
             } label: {
-                Label("Kodu Kopyala", systemImage: "doc.on.doc")
+                Label("Copy Code", systemImage: "doc.on.doc")
             }
 
             Button {
                 store.togglePin(account)
             } label: {
                 Label(
-                    account.isPinned ? "Sabitlemeyi Kaldır" : "Üste Sabitle",
+                    account.isPinned ? String(localized: "Unpin") : String(localized: "Pin to Top"),
                     systemImage: account.isPinned ? "pin.slash" : "pin"
                 )
             }
@@ -123,14 +121,14 @@ struct TokenRowView: View {
             Button {
                 store.moveAccount(account, by: -1)
             } label: {
-                Label("Yukarı Taşı", systemImage: "arrow.up")
+                Label("Move Up", systemImage: "arrow.up")
             }
             .disabled(!store.canMove(account, by: -1))
 
             Button {
                 store.moveAccount(account, by: 1)
             } label: {
-                Label("Aşağı Taşı", systemImage: "arrow.down")
+                Label("Move Down", systemImage: "arrow.down")
             }
             .disabled(!store.canMove(account, by: 1))
 
@@ -139,19 +137,23 @@ struct TokenRowView: View {
             Button {
                 onEdit()
             } label: {
-                Label("Düzenle…", systemImage: "pencil")
+                Label("Edit…", systemImage: "pencil")
             }
 
             Button {
-                store.copySecret(for: account)
+                Task {
+                    if await DeviceAuthenticator.authorizeSecretAccess() {
+                        store.copySecret(for: account)
+                    }
+                }
             } label: {
-                Label("Gizli Anahtarı Kopyala", systemImage: "key")
+                Label("Copy Secret Key", systemImage: "key")
             }
 
             Button(role: .destructive) {
                 onDelete()
             } label: {
-                Label("Sil…", systemImage: "trash")
+                Label("Delete…", systemImage: "trash")
             }
         }
     }
@@ -209,7 +211,7 @@ struct TokenRowView: View {
         HStack(spacing: 5) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 13, weight: .semibold))
-            Text("Kopyalandı")
+            Text("Copied")
                 .font(.system(size: 12.5, weight: .semibold))
         }
         .foregroundStyle(.green)

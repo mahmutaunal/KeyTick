@@ -16,11 +16,11 @@ public enum Base32Error: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .emptyInput:
-            return "Gizli anahtar boş olamaz."
+            return String(localized: "The secret key cannot be empty.")
         case .invalidCharacter(let character):
-            return "Base32 gizli anahtarında geçersiz karakter: '\(character)'."
+            return String(localized: "Invalid character in the Base32 secret key: '\(String(character))'.")
         case .malformedPadding:
-            return "Base32 gizli anahtarının biçimi geçersiz."
+            return String(localized: "The Base32 secret key is malformed.")
         }
     }
 }
@@ -76,7 +76,7 @@ public enum Base32 {
         return output
     }
 
-    public static func encode(_ data: Data, includePadding: Bool = false) -> String {
+    public static func encode(_ data: Data) -> String {
         guard !data.isEmpty else { return "" }
 
         var result = ""
@@ -99,13 +99,6 @@ public enum Base32 {
         if bitsLeft > 0 {
             let index = Int((buffer << (5 - bitsLeft)) & 0x1F)
             result.append(alphabet[index])
-        }
-
-        if includePadding {
-            let remainder = result.count % 8
-            if remainder != 0 {
-                result.append(String(repeating: "=", count: 8 - remainder))
-            }
         }
 
         return result

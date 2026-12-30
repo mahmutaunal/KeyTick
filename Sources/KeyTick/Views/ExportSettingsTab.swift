@@ -26,6 +26,7 @@ struct ExportSettingsTab: View {
 
     @ObservedObject var store: AuthenticatorStore
     @ObservedObject var navigation: AppNavigationState
+    @EnvironmentObject private var lock: AppLock
 
     @State private var scope: Scope = .all
     @State private var qrExport: QRExport?
@@ -45,9 +46,9 @@ struct ExportSettingsTab: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Dışa Aktar")
+                    Text("Export")
                         .font(.title2.weight(.bold))
-                    Text("Hesaplarınızı telefona taşıyın veya yedekleyin. Her işlemden önce Touch ID ya da Mac parolanız istenir.")
+                    Text("Move your accounts to a phone or back them up. Touch ID or your Mac password is required first.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -58,9 +59,9 @@ struct ExportSettingsTab: View {
                 optionCard(
                     icon: "qrcode",
                     color: AccentPalette.color(0),
-                    title: "Telefona Aktar",
-                    text: "QR kodları ekranda gösterir. Google Authenticator hepsini birkaç taramada alır; diğer uygulamalar için tek tek kod da var.",
-                    button: "QR Göster",
+                    title: String(localized: "Move to Phone"),
+                    text: String(localized: "Shows QR codes on screen. Google Authenticator takes them all in a few scans; single codes work with any other app."),
+                    button: String(localized: "Show QR"),
                     prominent: true
                 ) {
                     qrExport = QRExport(items: store.exportItems(ids: selectedIDs))
@@ -69,9 +70,9 @@ struct ExportSettingsTab: View {
                 optionCard(
                     icon: "lock.doc.fill",
                     color: AccentPalette.color(1),
-                    title: "Parolalı Yedek (.keytick)",
-                    text: "Parolanızla şifrelenir. Başlıklar, gruplar ve sıralama da korunur. Yedek almak için önerilen yol.",
-                    button: "Yedekle…"
+                    title: String(localized: "Encrypted Backup (.keytick)"),
+                    text: String(localized: "Encrypted with your password. Keeps titles, groups and order. The recommended way to back up."),
+                    button: String(localized: "Back Up…")
                 ) {
                     showPasswordSheet = true
                 }
@@ -79,9 +80,9 @@ struct ExportSettingsTab: View {
                 optionCard(
                     icon: "doc.plaintext.fill",
                     color: AccentPalette.color(3),
-                    title: "Düz Metin (.txt)",
-                    text: "Ente Auth ve otpauth:// okuyabilen uygulamalar için. Dosya şifresizdir.",
-                    button: "Dışa Aktar…"
+                    title: String(localized: "Plain Text (.txt)"),
+                    text: String(localized: "For Ente Auth and apps that read otpauth:// links. The file is not encrypted."),
+                    button: String(localized: "Export…")
                 ) {
                     showPlainTextWarning = true
                 }
@@ -100,8 +101,8 @@ struct ExportSettingsTab: View {
             if !navigation.exportSelection.isEmpty { scope = .selection }
         }
         .onDisappear { navigation.exportSelection = [] }
-        .sheet(item: $qrExport) { ExportQRSheet(items: $0.items) }
-        .sheet(isPresented: $showPasswordSheet) {
+        .sheet(item: $qrExport.hidden(by: lock)) { ExportQRSheet(items: $0.items) }
+        .sheet(isPresented: $showPasswordSheet.hidden(by: lock)) {
             BackupPasswordSheet(mode: .create) { password in
                 let items = store.exportItems(ids: selectedIDs)
                 let data = try EncryptedBackup.encrypt(items, password: password)
@@ -109,16 +110,16 @@ struct ExportSettingsTab: View {
                 Task {
                     save(
                         data,
-                        name: "KeyTick Yedeği.\(EncryptedBackup.fileExtension)",
+                        name: String(localized: "KeyTick Backup.\(EncryptedBackup.fileExtension)"),
                         type: UTType(filenameExtension: EncryptedBackup.fileExtension) ?? .data,
                         count: items.count
                     )
                 }
             }
         }
-        .alert("Dosya şifresiz olacak", isPresented: $showPlainTextWarning) {
-            Button("Vazgeç", role: .cancel) {}
-            Button("Yine de Dışa Aktar") {
+        .alert("The file will not be encrypted", isPresented: $showPlainTextWarning.hidden(by: lock)) {
+            Button("Cancel", role: .cancel) {}
+            Button("Export Anyway") {
                 Task {
                     save(
                         Data(store.exportAsOTPAuthText(ids: selectedIDs).utf8),
@@ -129,19 +130,19 @@ struct ExportSettingsTab: View {
                 }
             }
         } message: {
-            Text("Dosyayı açan herkes 2FA kodlarınızı üretebilir. İşiniz bitince dosyayı silin.")
+            Text("Anyone who opens the file can generate your 2FA codes. Delete it when you are done.")
         }
     }
 
     private var scopeRow: some View {
         HStack {
-            Text("Aktarılacak hesaplar")
+            Text("Accounts to export")
                 .font(.callout.weight(.medium))
             Spacer()
-            Picker("Aktarılacak hesaplar", selection: $scope) {
-                Text("Tümü (\(store.accounts.count))").tag(Scope.all)
+            Picker("Accounts to export", selection: $scope) {
+                Text("All (\(store.accounts.count))").tag(Scope.all)
                 if !navigation.exportSelection.isEmpty {
-                    Text("Seçilenler (\(navigation.exportSelection.count))").tag(Scope.selection)
+                    Text("Selected (\(navigation.exportSelection.count))").tag(Scope.selection)
                 }
                 ForEach(store.groups) { group in
                     Text("\(group.name) (\(store.accounts.filter { $0.groupID == group.id }.count))")
@@ -153,7 +154,7 @@ struct ExportSettingsTab: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous), variant: .clear, rimHighlight: 0.2)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func optionCard(
@@ -182,27 +183,28 @@ struct ExportSettingsTab: View {
             Button(button) {
                 feedback = nil
                 Task {
-                    if await ExportAuthorizer.shared.authorize() { action() }
+                    if await DeviceAuthenticator.authorizeSecretAccess() { action() }
                 }
             }
             .liquidGlassButton(prominent: prominent)
             .disabled(selectedIDs.isEmpty)
         }
         .padding(14)
-        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous), variant: .clear, rimHighlight: 0.22)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func save(_ data: Data, name: String, type: UTType, count: Int) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.allowedContentTypes = [type]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // The panel stays usable while the app locks behind it.
+        guard panel.runModal() == .OK, !lock.isLocked, let url = panel.url else { return }
         do {
             try data.write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            feedback = ("\(count) hesap “\(url.lastPathComponent)” dosyasına kaydedildi.", false)
+            feedback = (String(localized: "\(accountCountText(count)) saved to “\(url.lastPathComponent)”."), false)
         } catch {
-            feedback = ("Kaydedilemedi: \(error.localizedDescription)", true)
+            feedback = (String(localized: "Could not save: \(error.localizedDescription)"), true)
         }
     }
 }

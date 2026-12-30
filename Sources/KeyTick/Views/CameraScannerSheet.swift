@@ -21,15 +21,15 @@ struct CameraScannerSheet: View {
         VStack(spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Kamerayla QR Tara")
+                    Text("Scan QR with Camera")
                         .font(.title3.weight(.bold))
-                    Text("Google Authenticator: Menü → Hesapları aktar → Hesapları dışa aktar")
+                    Text("Google Authenticator: Menu → Transfer accounts → Export accounts")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if model.cameras.count > 1 {
-                    Picker("Kamera", selection: $model.selectedCameraID) {
+                    Picker("Camera", selection: $model.selectedCameraID) {
                         ForEach(model.cameras) { camera in
                             Text(camera.name).tag(Optional(camera.id))
                         }
@@ -91,10 +91,10 @@ struct CameraScannerSheet: View {
         case .denied:
             message(
                 icon: "video.slash.fill",
-                title: "Kamera izni kapalı",
-                text: "Sistem Ayarları → Gizlilik ve Güvenlik → Kamera bölümünden KeyTick'e izin verin, ardından bu pencereyi yeniden açın."
+                title: String(localized: "Camera access is off"),
+                text: String(localized: "Allow KeyTick in System Settings → Privacy & Security → Camera, then reopen this window.")
             ) {
-                Button("Sistem Ayarlarını Aç") {
+                Button("Open System Settings") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                         NSWorkspace.shared.open(url)
                     }
@@ -104,11 +104,11 @@ struct CameraScannerSheet: View {
         case .noCamera:
             message(
                 icon: "web.camera",
-                title: "Kamera bulunamadı",
-                text: "Bir kamera bağlayın; bağlandığında tarama kendiliğinden başlar."
+                title: String(localized: "No camera found"),
+                text: String(localized: "Connect a camera. Scanning starts by itself once it is connected.")
             ) { EmptyView() }
         case .failed(let reason):
-            message(icon: "exclamationmark.triangle.fill", title: "Kamera açılamadı", text: reason) { EmptyView() }
+            message(icon: "exclamationmark.triangle.fill", title: String(localized: "Could not open the camera"), text: reason) { EmptyView() }
         }
     }
 
@@ -146,10 +146,10 @@ struct CameraScannerSheet: View {
                     .lineLimit(2)
             }
             Spacer()
-            Button("Vazgeç") { dismiss() }
+            Button("Cancel") { dismiss() }
                 .liquidGlassButton()
                 .keyboardShortcut(.cancelAction)
-            Button("Bitti") { finish() }
+            Button("Done") { finish() }
                 .liquidGlassButton(prominent: true)
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.scan.payloads.isEmpty)
@@ -158,19 +158,19 @@ struct CameraScannerSheet: View {
 
     private var statusTitle: String {
         let scan = model.scan
-        if scan.payloads.isEmpty { return "QR kodu çerçeveye gösterin" }
+        if scan.payloads.isEmpty { return String(localized: "Hold the QR code inside the frame") }
         if scan.totalParts > 1 {
-            return "\(scan.scannedParts)/\(scan.totalParts) kod okundu · \(scan.accountCount) hesap"
+            return String(localized: "\(scan.scannedParts)/\(scan.totalParts) codes scanned · \(accountCountText(scan.accountCount))")
         }
-        return "\(scan.accountCount) hesap okundu"
+        return String(localized: "\(accountCountText(scan.accountCount)) scanned")
     }
 
     private var defaultHint: String {
         let scan = model.scan
-        if scan.isGoogleExportComplete { return "Tamamlandı, hesaplar hazırlanıyor…" }
-        if scan.totalParts > scan.scannedParts { return "Telefonda “İleri”ye dokunup sıradaki kodu gösterin." }
-        if !scan.payloads.isEmpty { return "Başka kod varsa göstermeye devam edin veya Bitti'ye basın." }
-        return "Okumuyorsa telefonu biraz uzaklaştırın ve ekran parlaklığını düşürün."
+        if scan.isGoogleExportComplete { return String(localized: "Done, preparing accounts…") }
+        if scan.totalParts > scan.scannedParts { return String(localized: "Tap “Next” on the phone and show the next code.") }
+        if !scan.payloads.isEmpty { return String(localized: "Show more codes if you have any, or press Done.") }
+        return String(localized: "Not scanning? Move the phone back a little and lower its brightness.")
     }
 
     private func finish() {

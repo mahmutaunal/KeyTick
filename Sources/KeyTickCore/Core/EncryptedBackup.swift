@@ -20,11 +20,11 @@ public enum EncryptedBackupError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .unreadableFile: return "Dosya geçerli bir KeyTick yedeği değil."
-        case .unsupportedVersion: return "Bu yedek daha yeni bir KeyTick sürümüyle oluşturulmuş."
-        case .wrongPassword: return "Parola yanlış veya yedek dosyası bozuk."
-        case .emptyPassword: return "Parola boş olamaz."
-        case .keyDerivationFailed: return "Şifreleme anahtarı oluşturulamadı."
+        case .unreadableFile: return String(localized: "The file is not a valid KeyTick backup.")
+        case .unsupportedVersion: return String(localized: "This backup was made with a newer version of KeyTick.")
+        case .wrongPassword: return String(localized: "Wrong password, or the backup file is damaged.")
+        case .emptyPassword: return String(localized: "The password cannot be empty.")
+        case .keyDerivationFailed: return String(localized: "The encryption key could not be created.")
         }
     }
 }
@@ -85,7 +85,7 @@ public enum EncryptedBackup {
     public static func decrypt(
         _ data: Data,
         password: String,
-        sourceLabel: String = "KeyTick Yedeği",
+        sourceLabel: String = String(localized: "KeyTick Backup"),
         existingSignatures: Set<DuplicateSignature> = []
     ) throws -> ImportBatchResult {
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data),

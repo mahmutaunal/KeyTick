@@ -24,7 +24,7 @@ final class Base32Tests: XCTestCase {
 
     func testEncodeRoundTrip() throws {
         let original = Data("12345678901234567890".utf8)
-        let encoded = Base32.encode(original, includePadding: false)
+        let encoded = Base32.encode(original)
         XCTAssertEqual(encoded, "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
         XCTAssertEqual(try Base32.decode(encoded), original)
     }

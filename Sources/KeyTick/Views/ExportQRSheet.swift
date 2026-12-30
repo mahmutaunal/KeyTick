@@ -38,11 +38,15 @@ struct ExportQRSheet: View {
         items.filter { !GoogleAuthMigrationEncoder.supports($0.account) }
     }
 
+    private var unsupportedTitles: String {
+        unsupported.map(\.account.displayTitle).joined(separator: ", ")
+    }
+
     var body: some View {
         VStack(spacing: 14) {
-            Picker("Biçim", selection: $format) {
-                Text("Google Authenticator (toplu)").tag(Format.google)
-                Text("Tek tek (tüm uygulamalar)").tag(Format.single)
+            Picker("Format", selection: $format) {
+                Text("Google Authenticator (bulk)").tag(Format.google)
+                Text("One by one (any app)").tag(Format.single)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -54,7 +58,7 @@ struct ExportQRSheet: View {
 
             if format == .google, !unsupported.isEmpty {
                 Label(
-                    "\(unsupported.map(\.account.displayTitle).joined(separator: ", ")) bu biçimle taşınamaz (özel süre veya hane). “Tek tek” seçeneğini kullanın.",
+                    "\(unsupportedTitles) cannot be moved in this format (custom period or digits). Use “One by one”.",
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .font(.caption)
@@ -63,7 +67,7 @@ struct ExportQRSheet: View {
             }
 
             HStack {
-                Button { index -= 1 } label: { Label("Önceki", systemImage: "chevron.left") }
+                Button { index -= 1 } label: { Label("Previous", systemImage: "chevron.left") }
                     .liquidGlassButton()
                     .keyboardShortcut(.leftArrow, modifiers: [])
                     .disabled(index == 0)
@@ -73,11 +77,11 @@ struct ExportQRSheet: View {
                     .monospacedDigit()
                 Spacer()
                 if index + 1 < pages.count {
-                    Button { index += 1 } label: { Label("Sonraki", systemImage: "chevron.right") }
+                    Button { index += 1 } label: { Label("Next", systemImage: "chevron.right") }
                         .liquidGlassButton(prominent: true)
                         .keyboardShortcut(.rightArrow, modifiers: [])
                 } else {
-                    Button("Bitti") { dismiss() }
+                    Button("Done") { dismiss() }
                         .liquidGlassButton(prominent: true)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -99,7 +103,7 @@ struct ExportQRSheet: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 340, height: 340)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityLabel("\(page.title) QR kodu")
+                    .accessibilityLabel("QR code for \(page.title)")
             }
             Text(page.title)
                 .font(.headline)
@@ -122,8 +126,8 @@ struct ExportQRSheet: View {
                 let start = offset * GoogleAuthMigrationEncoder.accountsPerCode
                 let count = min(GoogleAuthMigrationEncoder.accountsPerCode, supported.count - start)
                 return Page(
-                    title: uris.count > 1 ? "Kod \(offset + 1) · \(count) hesap" : "\(count) hesap",
-                    subtitle: "Google Authenticator: Menü → Hesapları aktar → Hesapları içe aktar → QR kodunu tara",
+                    title: uris.count > 1 ? String(localized: "Code \(offset + 1) · \(accountCountText(count))") : accountCountText(count),
+                    subtitle: String(localized: "Google Authenticator: Menu → Transfer accounts → Import accounts → Scan QR code"),
                     image: QRCodeGenerator.makeImage(for: uri)
                 )
             }
@@ -131,7 +135,7 @@ struct ExportQRSheet: View {
             pages = items.map { item in
                 Page(
                     title: item.account.displayTitle,
-                    subtitle: item.account.displaySubtitle ?? "Herhangi bir 2FA uygulamasıyla tarayın",
+                    subtitle: item.account.displaySubtitle ?? String(localized: "Scan with any 2FA app"),
                     image: QRCodeGenerator.makeImage(
                         for: OTPAuthURI.makeURI(for: item.account, secretBase32: item.secretBase32)
                     )

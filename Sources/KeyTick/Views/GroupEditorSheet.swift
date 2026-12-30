@@ -27,10 +27,10 @@ struct GroupEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(group == nil ? "Yeni Grup" : "Grubu Düzenle")
+            Text(group == nil ? String(localized: "New Group") : String(localized: "Edit Group"))
                 .font(.title3.weight(.bold))
 
-            TextField("Grup adı (ör. İş, Kişisel, Finans)", text: $name)
+            TextField("Group name (e.g. Work, Personal, Finance)", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .focused($isNameFocused)
 
@@ -62,10 +62,10 @@ struct GroupEditorSheet: View {
 
             HStack {
                 Spacer()
-                Button("Vazgeç") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .liquidGlassButton()
                     .keyboardShortcut(.cancelAction)
-                Button(group == nil ? "Oluştur" : "Kaydet") {
+                Button(group == nil ? String(localized: "Create") : String(localized: "Save")) {
                     do {
                         try onSave(name, colorIndex)
                         dismiss()

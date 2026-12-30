@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 struct ImportSettingsTab: View {
     @ObservedObject var store: AuthenticatorStore
     @ObservedObject var navigation: AppNavigationState
+    @EnvironmentObject private var lock: AppLock
 
     @State private var showCamera: Bool = false
     @State private var lockedBackup: LockedBackup?
@@ -53,9 +54,9 @@ struct ImportSettingsTab: View {
         VStack(spacing: 10) {
             // Header
             VStack(alignment: .leading, spacing: 3) {
-                Text("İçe Aktar")
+                Text("Import")
                     .font(.title2.weight(.bold))
-                Text("Telefonunuzdaki QR kodu kameraya gösterin ya da görsel, yedek veya metin dosyası seçin.")
+                Text("Show the QR code on your phone to the camera, or choose an image, backup or text file.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -82,38 +83,46 @@ struct ImportSettingsTab: View {
                         Button {
                             showCamera = true
                         } label: {
-                            Label("Kamera", systemImage: "camera.viewfinder")
+                            Label("Camera", systemImage: "camera.viewfinder")
                         }
-                        .liquidGlassButton(prominent: false)
+                        .liquidGlassButton()
                     }
 
                     Button {
                         pickQRFiles()
                     } label: {
-                        Label("QR Görseli Seç", systemImage: "photo")
+                        Label("QR Image", systemImage: "photo")
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
+
+                    Button {
+                        readQRFromScreen()
+                    } label: {
+                        Label("Screen", systemImage: "display")
+                    }
+                    .liquidGlassButton()
+                    .help("Finds QR codes visible on your screen")
 
                     Button {
                         readQRFromClipboard()
                     } label: {
-                        Label("Panodan QR", systemImage: "doc.on.clipboard")
+                        Label("Clipboard", systemImage: "doc.on.clipboard")
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
 
                     Button {
                         pickTextFiles()
                     } label: {
-                        Label("Yedek / Metin Dosyası", systemImage: "doc.text")
+                        Label("File", systemImage: "doc.text")
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
 
                     Button {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
                             showPasteEditor.toggle()
                         }
                     } label: {
-                        Label("Yapıştır", systemImage: "text.cursor")
+                        Label("Paste", systemImage: "text.cursor")
                     }
                     .liquidGlassButton(prominent: showPasteEditor)
 
@@ -152,40 +161,37 @@ struct ImportSettingsTab: View {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 26, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text("Desteklenen Formatlar")
+                    Text("Supported Formats")
                         .font(.callout.weight(.semibold))
-                    Text("Google Authenticator QR · KeyTick yedeği (.keytick) · Ente Auth .txt & .json · otpauth://totp/ bağlantıları")
+                    Text("Google Authenticator QR · KeyTick backup (.keytick) · Ente Auth .txt & .json · otpauth://totp/ links")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(26)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .liquidGlass(
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous),
-                    variant: .clear,
-                    rimHighlight: 0.16
-                )
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             } else {
                 stagedPreviewList
             }
         }
-        .onAppear(perform: openCameraIfRequested)
-        .onChange(of: navigation.openCameraOnAppear) { openCameraIfRequested() }
-        .sheet(isPresented: $showCamera) {
+        .onAppear(perform: handleNavigationRequests)
+        .onChange(of: navigation.openCameraOnAppear) { handleNavigationRequests() }
+        .onChange(of: navigation.scanScreenOnAppear) { handleNavigationRequests() }
+        .sheet(isPresented: $showCamera.hidden(by: lock)) {
             CameraScannerSheet { payloads in
                 applyBatchResult(
                     ImportParser.parsePayloads(
                         payloads,
-                        sourceLabel: "Kamera",
+                        sourceLabel: String(localized: "Camera"),
                         existingSignatures: store.duplicateSignatures
                     )
                 )
             }
         }
-        .sheet(item: $lockedBackup, onDismiss: openNextBackup) { backup in
+        .sheet(item: $lockedBackup.hidden(by: lock), onDismiss: openNextBackup) { backup in
             BackupPasswordSheet(mode: .open(filename: backup.filename)) { password in
                 applyBatchResult(
                     try EncryptedBackup.decrypt(
@@ -198,14 +204,45 @@ struct ImportSettingsTab: View {
         }
     }
 
-    private func openCameraIfRequested() {
-        guard navigation.openCameraOnAppear else { return }
-        navigation.openCameraOnAppear = false
-        showCamera = true
+    private func handleNavigationRequests() {
+        if navigation.openCameraOnAppear {
+            navigation.openCameraOnAppear = false
+            showCamera = true
+        }
+        if navigation.scanScreenOnAppear {
+            navigation.scanScreenOnAppear = false
+            readQRFromScreen()
+        }
+    }
+
+    private func readQRFromScreen() {
+        Task {
+            do {
+                let payloads = try await ScreenQRReader.read()
+                guard !payloads.isEmpty else {
+                    statusBanner = StatusBanner(kind: .info, text: String(localized: "No QR code is visible on the screen. Open it and try again."))
+                    return
+                }
+                applyBatchResult(
+                    ImportParser.parsePayloads(
+                        payloads,
+                        sourceLabel: String(localized: "Screen"),
+                        existingSignatures: store.duplicateSignatures
+                    )
+                )
+            } catch ScreenQRReader.ReadError.permissionNeeded {
+                statusBanner = StatusBanner(
+                    kind: .error,
+                    text: String(localized: "Allow KeyTick in System Settings → Privacy & Security → Screen Recording, then reopen the app.")
+                )
+            } catch {
+                statusBanner = StatusBanner(kind: .error, text: error.localizedDescription)
+            }
+        }
     }
 
     private func openNextBackup() {
-        guard !queuedBackups.isEmpty else { return }
+        guard !lock.isLocked, !queuedBackups.isEmpty else { return }
         lockedBackup = queuedBackups.removeFirst()
     }
 
@@ -221,23 +258,21 @@ struct ImportSettingsTab: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.accentColor.opacity(0.15))
                 )
             VStack(alignment: .leading, spacing: 3) {
-                Text("Google Authenticator'dan kamerayla aktar")
+                Text("Transfer from Google Authenticator by camera")
                     .font(.callout.weight(.semibold))
-                Text("Telefonda: Menü → Hesapları aktar → Hesapları dışa aktar. Çıkan QR kodu Mac'inizin kamerasına gösterin; ekran görüntüsü gerekmez.")
+                Text("On the phone: Menu → Transfer accounts → Export accounts. Show the QR code to your Mac's camera; no screenshot needed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
             }
             Spacer(minLength: 10)
-            Button("Kamerayı Aç") { showCamera = true }
+            Button("Open Camera") { showCamera = true }
                 .liquidGlassButton(prominent: true)
         }
         .padding(14)
         .liquidGlass(
             in: RoundedRectangle(cornerRadius: 18, style: .continuous),
-            variant: .clear,
-            tint: Color.accentColor.opacity(0.08),
-            rimHighlight: 0.28
+            tint: Color.accentColor.opacity(0.08)
         )
     }
 
@@ -249,14 +284,12 @@ struct ImportSettingsTab: View {
                 .frame(width: 48, height: 48)
                 .liquidGlass(
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous),
-                    variant: .regular,
-                    tint: isDropTargeted ? Color.accentColor.opacity(0.24) : nil,
-                    rimHighlight: isDropTargeted ? 0.50 : 0.25
+                    tint: isDropTargeted ? Color.accentColor.opacity(0.24) : nil
                 )
 
-            Text("Görselleri, yedekleri veya metin dosyalarını buraya sürükleyin")
+            Text("Drop images, backups or text files here")
                 .font(.callout.weight(.semibold))
-            Text("Tüm QR algılama ve çözümleme işlemleri %100 cihazınızda çevrimdışı yapılır.")
+            Text("QR codes are read entirely on your Mac, offline.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -264,10 +297,7 @@ struct ImportSettingsTab: View {
         .padding(.vertical, 18)
         .liquidGlass(
             in: RoundedRectangle(cornerRadius: 18, style: .continuous),
-            variant: isDropTargeted ? .regular : .clear,
-            tint: isDropTargeted ? Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.12) : nil,
-            interactive: true,
-            rimHighlight: isDropTargeted ? 0.55 : 0.22
+            tint: isDropTargeted ? Color.accentColor.opacity(colorScheme == .dark ? 0.20 : 0.12) : nil
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -290,26 +320,22 @@ struct ImportSettingsTab: View {
                 .scrollContentBackground(.hidden)
                 .frame(height: 82)
                 .padding(8)
-                .liquidGlass(
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                    variant: .clear,
-                    rimHighlight: 0.20
-                )
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             HStack {
-                Text("Her satıra bir otpauth:// veya otpauth-migration:// bağlantısı yapıştırın.")
+                Text("Paste one otpauth:// or otpauth-migration:// link per line.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Temizle") {
+                Button("Clear") {
                     rawPasteText = ""
                 }
-                .liquidGlassButton(prominent: false)
+                .liquidGlassButton()
                 .controlSize(.small)
-                Button("Çözümle") {
+                Button("Read") {
                     let result = ImportParser.parseText(
                         rawPasteText,
-                        sourceLabel: "Yapıştırılan Metin",
+                        sourceLabel: String(localized: "Pasted text"),
                         existingSignatures: store.duplicateSignatures
                     )
                     applyBatchResult(result)
@@ -347,7 +373,7 @@ struct ImportSettingsTab: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                         if entry.status.isImportable {
-                                            Text("\(entry.algorithm.displayName) · \(entry.digits)h · \(entry.period)sn")
+                                            Text("\(entry.algorithm.displayName) · \(entry.digits) digits · \(entry.period) s")
                                                 .font(.caption2)
                                                 .foregroundStyle(.tertiary)
                                         }
@@ -376,35 +402,35 @@ struct ImportSettingsTab: View {
             // Floating action footer bar
             LiquidGlassContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    Button("Tümünü Seç") {
+                    Button("Select All") {
                         for index in stagedEntries.indices where stagedEntries[index].status == .ready {
                             stagedEntries[index].isSelected = true
                         }
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
                     .controlSize(.small)
 
-                    Button("Hiçbirini Seçme") {
+                    Button("Select None") {
                         for index in stagedEntries.indices {
                             stagedEntries[index].isSelected = false
                         }
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
                     .controlSize(.small)
 
-                    Button("Listeyi Kapat") {
+                    Button("Close List") {
                         stagedEntries = []
                         warnings = []
                         statusBanner = nil
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
                     .controlSize(.small)
 
                     Spacer()
 
                     if !store.groups.isEmpty {
-                        Picker("Grup", selection: $targetGroupID) {
-                            Text("Grup seçme").tag(UUID?.none)
+                        Picker("Group", selection: $targetGroupID) {
+                            Text("No group").tag(UUID?.none)
                             ForEach(store.groups) { group in
                                 Text(group.name).tag(Optional(group.id))
                             }
@@ -412,20 +438,20 @@ struct ImportSettingsTab: View {
                         .labelsHidden()
                         .controlSize(.small)
                         .frame(maxWidth: 120)
-                        .help("İçe aktarılan hesapların ekleneceği grup")
+                        .help("Group for the imported accounts")
                     }
 
                     Button {
                         commitImport()
                     } label: {
-                        Label("\(selectedImportableCount) Hesabı Aktar", systemImage: "checkmark.circle")
+                        Label("Import \(accountCountText(selectedImportableCount))", systemImage: "checkmark.circle")
                     }
                     .liquidGlassButton(prominent: true)
                     .disabled(selectedImportableCount == 0)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .liquidGlass(in: Capsule(), variant: .regular, rimHighlight: 0.24)
+                .liquidGlass(in: Capsule())
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
@@ -436,7 +462,7 @@ struct ImportSettingsTab: View {
     private func statusBadge(for status: ImportedOTPEntry.Status) -> some View {
         switch status {
         case .ready:
-            Text("Yeni")
+            Text("New")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.green)
                 .padding(.horizontal, 8)
@@ -444,7 +470,7 @@ struct ImportSettingsTab: View {
                 .background(Capsule().fill(Color.green.opacity(0.16)))
                 .overlay(Capsule().strokeBorder(Color.green.opacity(0.32), lineWidth: 0.6))
         case .duplicate:
-            Text("Mevcut")
+            Text("Existing")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.orange)
                 .padding(.horizontal, 8)
@@ -492,7 +518,7 @@ struct ImportSettingsTab: View {
                 .font(.callout.weight(.medium))
             Spacer()
             if banner.kind == .success {
-                Button("Hesapları Düzenle") {
+                Button("Organize Accounts") {
                     navigation.selectedSettingsTab = .accounts
                 }
                 .liquidGlassButton()
@@ -511,9 +537,7 @@ struct ImportSettingsTab: View {
         .padding(.vertical, 9)
         .liquidGlass(
             in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            variant: .clear,
-            tint: color.opacity(0.14),
-            rimHighlight: 0.25
+            tint: color.opacity(0.14)
         )
     }
 
@@ -521,7 +545,7 @@ struct ImportSettingsTab: View {
 
     private func pickQRFiles() {
         let panel = NSOpenPanel()
-        panel.title = "QR Kod Görseli Seç"
+        panel.title = String(localized: "Choose QR Code Image")
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image, .png, .jpeg, .heic, .tiff, .pdf]
@@ -532,7 +556,7 @@ struct ImportSettingsTab: View {
 
     private func pickTextFiles() {
         let panel = NSOpenPanel()
-        panel.title = "Dışa Aktarılmış Dosya Seç (KeyTick / Ente Auth / Google Auth)"
+        panel.title = String(localized: "Choose Exported File (KeyTick / Ente Auth / Google Auth)")
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.plainText, .json, .text, .data]
@@ -545,12 +569,12 @@ struct ImportSettingsTab: View {
         if let image = store.clipboard.readImageFromClipboard() {
             let payloads = QRCodeScanner.scanImage(image)
             guard !payloads.isEmpty else {
-                statusBanner = StatusBanner(kind: .info, text: "Panodaki görselde QR kod bulunamadı.")
+                statusBanner = StatusBanner(kind: .info, text: String(localized: "No QR code found in the clipboard image."))
                 return
             }
             let result = ImportParser.parsePayloads(
                 payloads,
-                sourceLabel: "Pano QR",
+                sourceLabel: String(localized: "Clipboard QR"),
                 existingSignatures: store.duplicateSignatures
             )
             applyBatchResult(result)
@@ -560,14 +584,14 @@ struct ImportSettingsTab: View {
         if let text = store.clipboard.readStringFromClipboard(), !text.isEmpty {
             let result = ImportParser.parseText(
                 text,
-                sourceLabel: "Pano Metni",
+                sourceLabel: String(localized: "Clipboard text"),
                 existingSignatures: store.duplicateSignatures
             )
             applyBatchResult(result)
             return
         }
 
-        statusBanner = StatusBanner(kind: .info, text: "Panoda okunabilecek bir QR görseli veya bağlantı yok.")
+        statusBanner = StatusBanner(kind: .info, text: String(localized: "The clipboard has no QR image or link to read."))
     }
 
     private final class URLCollector: @unchecked Sendable {
@@ -622,7 +646,7 @@ struct ImportSettingsTab: View {
                     Task { @MainActor in
                         let result = ImportParser.parseText(
                             text,
-                            sourceLabel: "Sürüklenen Metin",
+                            sourceLabel: String(localized: "Dropped text"),
                             existingSignatures: store.duplicateSignatures
                         )
                         applyBatchResult(result)
@@ -649,7 +673,7 @@ struct ImportSettingsTab: View {
             if !outcome.payloads.isEmpty {
                 let parsed = ImportParser.parsePayloads(
                     outcome.payloads,
-                    sourceLabel: "QR Kod",
+                    sourceLabel: String(localized: "QR code"),
                     existingSignatures: existing
                 )
                 combinedEntries.append(contentsOf: parsed.entries)
@@ -694,12 +718,12 @@ struct ImportSettingsTab: View {
         if result.entries.isEmpty {
             statusBanner = StatusBanner(
                 kind: .info,
-                text: result.warnings.first ?? "İçe aktarılabilir hesap bulunamadı."
+                text: result.warnings.first ?? String(localized: "No accounts to import were found.")
             )
         } else {
             statusBanner = StatusBanner(
                 kind: .info,
-                text: "\(result.readyCount) yeni · \(result.duplicateCount) mevcut · \(result.skippedCount) atlanan · \(result.invalidCount) hatalı bulundu."
+                text: String(localized: "\(result.readyCount) new · \(result.duplicateCount) existing · \(result.skippedCount) skipped · \(result.invalidCount) invalid")
             )
         }
     }
@@ -716,7 +740,7 @@ struct ImportSettingsTab: View {
             rawPasteText = ""
             statusBanner = StatusBanner(
                 kind: .success,
-                text: "\(importedCount) hesap macOS Keychain'e güvenle içe aktarıldı."
+                text: String(localized: "\(accountCountText(importedCount)) imported into the macOS Keychain.")
             )
         } catch {
             statusBanner = StatusBanner(

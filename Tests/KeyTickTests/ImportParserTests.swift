@@ -39,6 +39,17 @@ final class ImportParserTests: XCTestCase {
         XCTAssertEqual(result.entries[1].issuer, "Linear")
     }
 
+    /// Importing these with other values would silently produce wrong codes.
+    func testUnsupportedParametersAreRejected() {
+        for extra in [#""algorithm":"MD5""#, #""digits":10"#, #""digits":"5""#, #""period":300"#] {
+            let result = ImportParser.parseText(#"[{"issuer":"X","secret":"JBSWY3DPEHPK3PXP",\#(extra)}]"#)
+            XCTAssertEqual(result.invalidCount, 1, extra)
+        }
+        let valid = ImportParser.parseText(#"[{"issuer":"X","secret":"JBSWY3DPEHPK3PXP","algorithm":"SHA256","digits":"8","period":60}]"#)
+        XCTAssertEqual(valid.entries.first.map { [$0.digits, $0.period] }, [8, 60])
+        XCTAssertEqual(valid.entries.first?.algorithm, .sha256)
+    }
+
     func testDeduplicatesAgainstExistingVault() {
         let existing: Set<DuplicateSignature> = [
             DuplicateSignature(secretBase32: "JBSWY3DPEHPK3PXP", issuer: "GitHub", accountName: "alp")

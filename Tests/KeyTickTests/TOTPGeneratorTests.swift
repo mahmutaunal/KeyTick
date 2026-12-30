@@ -71,6 +71,5 @@ final class TOTPGeneratorTests: XCTestCase {
     func testRemainingSecondsAndFraction() {
         XCTAssertEqual(TOTPGenerator.remainingSeconds(at: Date(timeIntervalSince1970: 0), period: 30), 30)
         XCTAssertEqual(TOTPGenerator.remainingSeconds(at: Date(timeIntervalSince1970: 29), period: 30), 1)
-        XCTAssertEqual(TOTPGenerator.remainingFraction(at: Date(timeIntervalSince1970: 15), period: 30), 0.5, accuracy: 0.001)
     }
 }

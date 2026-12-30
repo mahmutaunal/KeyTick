@@ -14,12 +14,12 @@ public enum ImportParser {
     /// or mixed URI lists) and annotates duplicates against `existingSignatures`.
     public static func parseText(
         _ rawText: String,
-        sourceLabel: String = "Metin",
+        sourceLabel: String = String(localized: "Text"),
         existingSignatures: Set<DuplicateSignature> = []
     ) -> ImportBatchResult {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return ImportBatchResult(entries: [], warnings: ["İçe aktarılacak metin boş."])
+            return ImportBatchResult(entries: [], warnings: [String(localized: "There is no text to import.")])
         }
 
         // Try JSON export format first (Ente Auth / structured backups).
@@ -50,21 +50,12 @@ public enum ImportParser {
                 }
             } else if line.contains("otpauth") {
                 matchedAnyURI = true
-                entries.append(
-                    ImportedOTPEntry(
-                        issuer: "Satır \(lineIndex + 1)",
-                        accountName: "",
-                        secretBase32: "",
-                        sourceLabel: sourceLabel,
-                        status: .invalid(reason: "Bağlantı biçimi okunamadı"),
-                        isSelected: false
-                    )
-                )
+                entries.append(.rejected(.invalid(reason: String(localized: "Unreadable link")), issuer: String(localized: "Line \(lineIndex + 1)"), sourceLabel: sourceLabel))
             }
         }
 
         if !matchedAnyURI {
-            warnings.append("Metin içinde geçerli bir otpauth:// veya otpauth-migration:// bağlantısı bulunamadı.")
+            warnings.append(String(localized: "No valid otpauth:// or otpauth-migration:// link found in the text."))
         }
 
         return deduplicate(
@@ -76,7 +67,7 @@ public enum ImportParser {
     /// Parses a batch of decoded QR payloads (each string can be `otpauth://` or `otpauth-migration://`).
     public static func parsePayloads(
         _ payloads: [String],
-        sourceLabel: String = "QR Kod",
+        sourceLabel: String = String(localized: "QR code"),
         existingSignatures: Set<DuplicateSignature> = []
     ) -> ImportBatchResult {
         var entries: [ImportedOTPEntry] = []
@@ -113,7 +104,7 @@ public enum ImportParser {
             ?? String(data: data, encoding: .isoLatin1) else {
             return ImportBatchResult(
                 entries: [],
-                warnings: ["\(filename) dosyası metin olarak okunamadı."]
+                warnings: [String(localized: "\(filename) could not be read as text.")]
             )
         }
 
@@ -127,22 +118,13 @@ public enum ImportParser {
                 if decoded.isEmpty {
                     return ImportBatchResult(
                         entries: [],
-                        warnings: ["Google Authenticator aktarım verisinde hesap bulunamadı."]
+                        warnings: [String(localized: "The Google Authenticator export contains no accounts.")]
                     )
                 }
                 return ImportBatchResult(entries: decoded, warnings: [])
             } catch {
                 return ImportBatchResult(
-                    entries: [
-                        ImportedOTPEntry(
-                            issuer: "Google Authenticator",
-                            accountName: "",
-                            secretBase32: "",
-                            sourceLabel: sourceLabel,
-                            status: .invalid(reason: error.localizedDescription),
-                            isSelected: false
-                        )
-                    ],
+                    entries: [.rejected(.invalid(reason: error.localizedDescription), issuer: "Google Authenticator", sourceLabel: sourceLabel)],
                     warnings: [error.localizedDescription]
                 )
             }
@@ -154,30 +136,12 @@ public enum ImportParser {
                 return ImportBatchResult(entries: [entry], warnings: [])
             } catch OTPAuthURIError.unsupportedType(let type) {
                 return ImportBatchResult(
-                    entries: [
-                        ImportedOTPEntry(
-                            issuer: extractFallbackLabel(from: payload),
-                            accountName: "",
-                            secretBase32: "",
-                            sourceLabel: sourceLabel,
-                            status: .skipped(reason: "\(type.uppercased()) desteklenmiyor"),
-                            isSelected: false
-                        )
-                    ],
+                    entries: [.rejected(.skipped(reason: String(localized: "\(type.uppercased()) is not supported")), issuer: extractFallbackLabel(from: payload), sourceLabel: sourceLabel)],
                     warnings: []
                 )
             } catch {
                 return ImportBatchResult(
-                    entries: [
-                        ImportedOTPEntry(
-                            issuer: extractFallbackLabel(from: payload),
-                            accountName: "",
-                            secretBase32: "",
-                            sourceLabel: sourceLabel,
-                            status: .invalid(reason: error.localizedDescription),
-                            isSelected: false
-                        )
-                    ],
+                    entries: [.rejected(.invalid(reason: error.localizedDescription), issuer: extractFallbackLabel(from: payload), sourceLabel: sourceLabel)],
                     warnings: []
                 )
             }
@@ -185,7 +149,7 @@ public enum ImportParser {
 
         return ImportBatchResult(
             entries: [],
-            warnings: ["Desteklenmeyen QR içeriği yoksayıldı."]
+            warnings: [String(localized: "Ignored a QR code with unsupported content.")]
         )
     }
 
@@ -214,6 +178,10 @@ public enum ImportParser {
             return []
         }
 
+        func text(_ value: Any?) -> String? {
+            value as? String ?? (value as? NSNumber)?.stringValue
+        }
+
         let items = extractArray(from: object)
         guard !items.isEmpty else { return nil }
 
@@ -230,55 +198,33 @@ public enum ImportParser {
             let account = (item["account"] as? String) ?? (item["name"] as? String) ?? (item["user"] as? String) ?? ""
 
             if let type = (item["type"] as? String)?.lowercased(), !type.isEmpty, type != "totp" {
-                entries.append(
-                    ImportedOTPEntry(
-                        issuer: issuer.isEmpty ? account : issuer,
-                        accountName: issuer.isEmpty ? "" : account,
-                        secretBase32: "",
-                        sourceLabel: sourceLabel,
-                        status: .skipped(reason: "\(type.uppercased()) desteklenmiyor"),
-                        isSelected: false
-                    )
-                )
+                entries.append(.rejected(.skipped(reason: String(localized: "\(type.uppercased()) is not supported")), issuer: issuer, accountName: account, sourceLabel: sourceLabel))
                 continue
             }
 
             guard !rawSecret.isEmpty else { continue }
 
-            let normalizedSecret = Base32.normalize(rawSecret)
             do {
-                _ = try Base32.decode(normalizedSecret)
-            } catch {
+                _ = try Base32.decode(rawSecret)
+                let parameters = try OTPAuthURI.codeParameters(
+                    algorithm: text(item["algorithm"]), digits: text(item["digits"]), period: text(item["period"])
+                )
                 entries.append(
                     ImportedOTPEntry(
                         issuer: issuer.isEmpty ? account : issuer,
                         accountName: issuer.isEmpty ? "" : account,
-                        secretBase32: "",
-                        sourceLabel: sourceLabel,
-                        status: .invalid(reason: error.localizedDescription),
-                        isSelected: false
+                        secretBase32: Base32.normalize(rawSecret),
+                        algorithm: parameters.algorithm,
+                        digits: parameters.digits,
+                        period: parameters.period,
+                        sourceLabel: sourceLabel
                     )
                 )
-                continue
-            }
-
-            let algorithm = OTPAlgorithm(parsing: item["algorithm"] as? String) ?? .sha1
-            let digits = max(6, min(8, (item["digits"] as? Int) ?? 6))
-            let period = max(10, min(120, (item["period"] as? Int) ?? 30))
-
-            entries.append(
-                ImportedOTPEntry(
-                    issuer: issuer.isEmpty ? account : issuer,
-                    accountName: issuer.isEmpty ? "" : account,
-                    secretBase32: normalizedSecret,
-                    algorithm: algorithm,
-                    digits: digits,
-                    period: period,
-                    sourceLabel: sourceLabel,
-                    status: .ready,
-                    isSelected: true
+            } catch {
+                entries.append(
+                    .rejected(.invalid(reason: error.localizedDescription), issuer: issuer, accountName: account, sourceLabel: sourceLabel)
                 )
-            )
+            }
         }
 
         return ImportBatchResult(entries: entries, warnings: warnings)
@@ -321,10 +267,10 @@ public enum ImportParser {
     }
 
     private static func extractFallbackLabel(from uri: String) -> String {
-        guard let components = URLComponents(string: uri) else { return "Bilinmeyen Hesap" }
+        guard let components = URLComponents(string: uri) else { return String(localized: "Unknown account") }
         let cleaned = components.path
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             .removingPercentEncoding ?? ""
-        return cleaned.isEmpty ? "Bilinmeyen Hesap" : cleaned
+        return cleaned.isEmpty ? String(localized: "Unknown account") : cleaned
     }
 }

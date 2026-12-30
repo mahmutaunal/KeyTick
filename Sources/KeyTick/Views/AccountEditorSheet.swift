@@ -16,8 +16,8 @@ struct AccountEditorSheet: View {
 
         var title: String {
             switch self {
-            case .add: return "Yeni Hesap Ekle"
-            case .edit: return "Hesabı Düzenle"
+            case .add: return String(localized: "Add Account")
+            case .edit: return String(localized: "Edit Account")
             }
         }
 
@@ -98,97 +98,90 @@ struct AccountEditorSheet: View {
     }
 
     var body: some View {
-        ZStack {
-            AmbientGlassBackdrop(intensity: 0.14)
-                .ignoresSafeArea()
+        VStack(alignment: .leading, spacing: 14) {
+            Text(mode.title)
+                .font(.title3.weight(.bold))
 
-            VStack(alignment: .leading, spacing: 14) {
-                Text(mode.title)
-                    .font(.title3.weight(.bold))
-
-                Form {
-                    TextField("Başlık", text: $customTitle, prompt: Text(issuer.isEmpty ? "İsteğe bağlı" : issuer))
-                    Picker("Grup", selection: $groupID) {
-                        Text("Yok").tag(UUID?.none)
-                        ForEach(groups) { group in
-                            Text(group.name).tag(Optional(group.id))
-                        }
+            Form {
+                TextField("Title", text: $customTitle, prompt: Text(issuer.isEmpty ? String(localized: "Optional") : issuer))
+                Picker("Group", selection: $groupID) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(groups) { group in
+                        Text(group.name).tag(Optional(group.id))
                     }
-                    TextField("Servis Adı (ör. GitHub, Google)", text: $issuer)
-                    TextField("Hesap / E-posta (opsiyonel)", text: $accountName)
-
-                    SecureField(
-                        mode.isEditing
-                            ? "Yeni Gizli Anahtar (boş bırakılırsa değişmez)"
-                            : "Base32 Gizli Anahtar (ör. JBSWY3DPEHPK3PXP)",
-                        text: $secretInput
-                    )
-
-                    Picker("Algoritma", selection: $algorithm) {
-                        ForEach(OTPAlgorithm.allCases) { algo in
-                            Text(algo.displayName).tag(algo)
-                        }
-                    }
-
-                    Picker("Hane Sayısı", selection: $digits) {
-                        Text("6 hane").tag(6)
-                        Text("7 hane").tag(7)
-                        Text("8 hane").tag(8)
-                    }
-
-                    Stepper("Periyot: \(period) saniye", value: $period, in: 10...120, step: 5)
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
+                TextField("Service (e.g. GitHub, Google)", text: $issuer)
+                TextField("Account / email (optional)", text: $accountName)
 
-                if let previewCode {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
-                        Text("Önizleme kodu:")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Text(TOTPGenerator.formattedCode(previewCode))
-                            .font(.system(.headline, design: .rounded).weight(.bold))
-                            .monospacedDigit()
-                        Spacer()
+                SecureField(
+                    mode.isEditing
+                        ? String(localized: "New secret key (leave empty to keep)")
+                        : String(localized: "Base32 secret key (e.g. JBSWY3DPEHPK3PXP)"),
+                    text: $secretInput
+                )
+
+                Picker("Algorithm", selection: $algorithm) {
+                    ForEach(OTPAlgorithm.allCases) { algo in
+                        Text(algo.displayName).tag(algo)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .liquidGlass(
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                        variant: .clear,
-                        tint: Color.green.opacity(0.16),
-                        rimHighlight: 0.30
-                    )
                 }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                Picker("Digits", selection: $digits) {
+                    Text("6 digits").tag(6)
+                    Text("7 digits").tag(7)
+                    Text("8 digits").tag(8)
                 }
 
-                LiquidGlassContainer(spacing: 8) {
-                    HStack {
-                        Spacer()
-                        Button("Vazgeç") {
-                            dismiss()
-                        }
-                        .liquidGlassButton(prominent: false)
-                        .keyboardShortcut(.cancelAction)
+                Stepper("Period: \(period) seconds", value: $period, in: 10...120, step: 5)
+            }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
-                        Button(mode.isEditing ? "Kaydet" : "Ekle") {
-                            save()
-                        }
-                        .liquidGlassButton(prominent: true)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(!canSave)
+            if let previewCode {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    Text("Preview code:")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text(TOTPGenerator.formattedCode(previewCode))
+                        .font(.system(.headline, design: .rounded).weight(.bold))
+                        .monospacedDigit()
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .liquidGlass(
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                    tint: Color.green.opacity(0.16)
+                )
+            }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            LiquidGlassContainer(spacing: 8) {
+                HStack {
+                    Spacer()
+                    Button("Cancel") {
+                        dismiss()
                     }
+                    .liquidGlassButton()
+                    .keyboardShortcut(.cancelAction)
+
+                    Button(mode.isEditing ? String(localized: "Save") : String(localized: "Add")) {
+                        save()
+                    }
+                    .liquidGlassButton(prominent: true)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
                 }
             }
-            .padding(20)
         }
+        .padding(20)
         .frame(width: 452)
     }
 

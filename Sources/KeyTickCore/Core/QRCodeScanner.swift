@@ -14,20 +14,6 @@ import ImageIO
 import PDFKit
 import Vision
 
-public enum QRCodeScannerError: LocalizedError, Sendable {
-    case unreadableImage(String)
-    case noQRCodesFound
-
-    public var errorDescription: String? {
-        switch self {
-        case .unreadableImage(let name):
-            return "\(name) görseli okunamadı."
-        case .noQRCodesFound:
-            return "Seçilen görsellerde QR kod bulunamadı."
-        }
-    }
-}
-
 public struct QRScanOutcome: Sendable {
     public let payloads: [String]
     public let warnings: [String]
@@ -48,13 +34,13 @@ public enum QRCodeScanner {
             }
 
             guard let cgImage = loadCGImage(from: url) else {
-                warnings.append("\(url.lastPathComponent) görseli okunamadı.")
+                warnings.append(String(localized: "Could not read the image \(url.lastPathComponent)."))
                 continue
             }
 
             let found = detectQRCodes(in: cgImage)
             if found.isEmpty {
-                warnings.append("\(url.lastPathComponent) içinde QR kod bulunamadı.")
+                warnings.append(String(localized: "No QR code found in \(url.lastPathComponent)."))
             } else {
                 payloads.append(contentsOf: found)
             }
@@ -123,7 +109,7 @@ public enum QRCodeScanner {
 
     private static func scanPDF(at url: URL) -> QRScanOutcome {
         guard let document = PDFDocument(url: url) else {
-            return QRScanOutcome(payloads: [], warnings: ["\(url.lastPathComponent) PDF dosyası açılamadı."])
+            return QRScanOutcome(payloads: [], warnings: [String(localized: "Could not open the PDF \(url.lastPathComponent).")])
         }
 
         var payloads: [String] = []
@@ -136,7 +122,7 @@ public enum QRCodeScanner {
             payloads.append(contentsOf: scanImage(image))
         }
 
-        let warnings = payloads.isEmpty ? ["\(url.lastPathComponent) içinde QR kod bulunamadı."] : []
+        let warnings = payloads.isEmpty ? [String(localized: "No QR code found in \(url.lastPathComponent).")] : []
         return QRScanOutcome(payloads: payloads, warnings: warnings)
     }
 

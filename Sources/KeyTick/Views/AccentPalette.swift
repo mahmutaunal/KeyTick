@@ -20,7 +20,7 @@ enum AccentPalette {
         Color(red: 0.50, green: 0.74, blue: 0.22),
         Color(red: 0.48, green: 0.56, blue: 0.76)
     ]
-    static let names = ["Mavi", "Yeşil", "Mor", "Turuncu", "Pembe", "Turkuaz", "Fıstık", "Gri"]
+    static let names = [String(localized: "Blue"), String(localized: "Green"), String(localized: "Purple"), String(localized: "Orange"), String(localized: "Pink"), String(localized: "Turquoise"), String(localized: "Lime"), String(localized: "Gray")]
 
     static func color(_ index: Int) -> Color {
         colors[max(0, index) % colors.count]
@@ -45,7 +45,7 @@ extension AccountSection {
     }
 }
 
-/// "Gruba Taşı" submenu shared by every account context menu.
+/// "Move to Group" submenu shared by every account context menu.
 struct GroupAssignmentMenu: View {
     @ObservedObject var store: AuthenticatorStore
     let accountIDs: Set<UUID>
@@ -67,15 +67,15 @@ struct GroupAssignmentMenu: View {
             }
             if !store.groups.isEmpty {
                 Divider()
-                Button("Gruptan Çıkar") {
+                Button("Remove from Group") {
                     store.assignGroup(nil, to: accountIDs)
                 }
             }
             if let onCreateGroup {
-                Button("Yeni Grup…", action: onCreateGroup)
+                Button("New Group…", action: onCreateGroup)
             }
         } label: {
-            Label("Gruba Taşı", systemImage: "folder")
+            Label("Move to Group", systemImage: "folder")
         }
     }
 }

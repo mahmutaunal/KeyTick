@@ -18,9 +18,9 @@ public enum VaultError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notLoaded:
-            return "Kasa açılamadığı için değişiklik kaydedilmedi. Keychain erişimine izin verip tekrar deneyin."
+            return String(localized: "The change was not saved because the vault could not be opened. Allow Keychain access and try again.")
         case .emptyGroupName:
-            return "Grup adı boş olamaz."
+            return String(localized: "The group name cannot be empty.")
         }
     }
 }
@@ -30,22 +30,6 @@ public enum AccountSortRule: Sendable {
     case newestFirst
 }
 
-public enum MenuBarIconStyle: String, CaseIterable, Identifiable, Sendable {
-    case badge
-    case shield
-    case key
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .badge: return "2FA rozeti"
-        case .shield: return "Kalkan"
-        case .key: return "Anahtar"
-        }
-    }
-}
-
 @MainActor
 public final class AuthenticatorStore: ObservableObject {
     @Published public private(set) var accounts: [OTPAccount] = []
@@ -53,23 +37,15 @@ public final class AuthenticatorStore: ObservableObject {
     /// False until both metadata and Keychain were read successfully. Writing before that
     /// would replace the whole vault with a partial copy, so every write checks it.
     @Published public private(set) var isVaultLoaded: Bool = false
+    /// Read together with the secrets. `AppLock` acts on it.
+    @Published public private(set) var isLockEnabled: Bool = false
     @Published public var lastErrorMessage: String?
 
     @Published public var autoClearClipboard: Bool {
         didSet { userDefaults.set(autoClearClipboard, forKey: Keys.autoClearClipboard) }
     }
-    @Published public var markClipboardConcealed: Bool {
-        didSet { userDefaults.set(markClipboardConcealed, forKey: Keys.markClipboardConcealed) }
-    }
     @Published public var showAccountSubtitle: Bool {
         didSet { userDefaults.set(showAccountSubtitle, forKey: Keys.showAccountSubtitle) }
-    }
-    @Published public var showSecondsInRing: Bool {
-        didSet { userDefaults.set(showSecondsInRing, forKey: Keys.showSecondsInRing) }
-    }
-
-    @Published public var menuBarIconStyle: MenuBarIconStyle {
-        didSet { userDefaults.set(menuBarIconStyle.rawValue, forKey: Keys.menuBarIconStyle) }
     }
 
     private let secretStore: any SecretStore
@@ -83,10 +59,7 @@ public final class AuthenticatorStore: ObservableObject {
 
     private enum Keys {
         static let autoClearClipboard = "keytick.autoClearClipboard"
-        static let markClipboardConcealed = "keytick.markClipboardConcealed"
         static let showAccountSubtitle = "keytick.showAccountSubtitle"
-        static let showSecondsInRing = "keytick.showSecondsInRing"
-        static let menuBarIconStyle = "keytick.menuBarIconStyle"
     }
 
     public init(
@@ -101,11 +74,7 @@ public final class AuthenticatorStore: ObservableObject {
         self.clipboard = clipboard
 
         self.autoClearClipboard = userDefaults.object(forKey: Keys.autoClearClipboard) as? Bool ?? true
-        self.markClipboardConcealed = userDefaults.object(forKey: Keys.markClipboardConcealed) as? Bool ?? true
         self.showAccountSubtitle = userDefaults.object(forKey: Keys.showAccountSubtitle) as? Bool ?? true
-        self.showSecondsInRing = userDefaults.object(forKey: Keys.showSecondsInRing) as? Bool ?? true
-        self.menuBarIconStyle = userDefaults.string(forKey: Keys.menuBarIconStyle)
-            .flatMap(MenuBarIconStyle.init(rawValue:)) ?? .badge
 
         reload()
     }
@@ -114,11 +83,13 @@ public final class AuthenticatorStore: ObservableObject {
         do {
             let loadedAccounts = try metadataStore.loadAccounts()
             let loadedGroups = try metadataStore.loadGroups()
-            let loadedSecrets = try secretStore.loadAllSecrets()
+            let vault = try secretStore.load()
 
-            self.secretBase32Map = loadedSecrets
+            // First, so the lock closes before any account becomes visible.
+            self.isLockEnabled = vault.isLockEnabled
+            self.secretBase32Map = vault.secrets
             self.decodedSecretCache = [:]
-            for (id, base32) in loadedSecrets {
+            for (id, base32) in vault.secrets {
                 if let bytes = try? Base32.decode(base32) {
                     self.decodedSecretCache[id] = bytes
                 }
@@ -157,7 +128,7 @@ public final class AuthenticatorStore: ObservableObject {
 
         let pinned = visible.filter(\.isPinned)
         if !pinned.isEmpty {
-            result.append(AccountSection(kind: .pinned, title: "Sabitlenenler", group: nil, accounts: pinned))
+            result.append(AccountSection(kind: .pinned, title: String(localized: "Pinned"), group: nil, accounts: pinned))
         }
 
         let rest = Dictionary(grouping: visible.filter { !$0.isPinned }) { group(for: $0)?.id }
@@ -169,7 +140,7 @@ public final class AuthenticatorStore: ObservableObject {
         }
 
         if let ungrouped = rest[nil], !ungrouped.isEmpty {
-            let title = result.isEmpty ? "Hesaplar" : "Diğer"
+            let title = result.isEmpty ? String(localized: "Accounts") : String(localized: "Other")
             result.append(AccountSection(kind: .ungrouped, title: title, group: nil, accounts: ungrouped))
         }
         return result
@@ -380,19 +351,14 @@ public final class AuthenticatorStore: ObservableObject {
         guard let rawCode = code(for: account, at: date) else { return nil }
         clipboard.copySensitive(
             rawCode,
-            autoClearAfter: autoClearClipboard ? 30 : nil,
-            markConcealed: markClipboardConcealed
+            autoClearAfter: autoClearClipboard ? 30 : nil
         )
         return rawCode
     }
 
     public func copySecret(for account: OTPAccount) {
         guard let secret = secretBase32Map[account.id] else { return }
-        clipboard.copySensitive(
-            secret,
-            autoClearAfter: 30,
-            markConcealed: true
-        )
+        clipboard.copySensitive(secret, autoClearAfter: 30)
     }
 
     public var duplicateSignatures: Set<DuplicateSignature> {
@@ -495,7 +461,8 @@ public final class AuthenticatorStore: ObservableObject {
 
     public func deleteAllAccounts() {
         do {
-            try secretStore.deleteAllSecrets()
+            try secretStore.delete()
+            if isLockEnabled { try secretStore.save(Vault(isLockEnabled: true)) }
             try metadataStore.deleteAllAccounts()
             self.accounts = []
             self.groups = []
@@ -547,7 +514,8 @@ public final class AuthenticatorStore: ObservableObject {
 
     /// Exports all accounts as Ente Auth-compatible `otpauth://totp/...` lines.
     public func exportAsOTPAuthText(ids: Set<UUID>? = nil) -> String {
-        let header = "# KeyTick 2FA Dışa Aktarma — AlpWare Studio\n# UYARI: Bu dosya gizli anahtarlar içerir. Güvenli bir yerde saklayın ve paylaşmayın.\n\n"
+        let header = "# KeyTick 2FA Export — AlpWare Studio\n# "
+            + String(localized: "WARNING: This file contains secret keys. Keep it safe and do not share it.") + "\n\n"
         let lines = exportItems(ids: ids).map { OTPAuthURI.makeURI(for: $0.account, secretBase32: $0.secretBase32) }
         return header + lines.joined(separator: "\n") + "\n"
     }
@@ -560,10 +528,16 @@ public final class AuthenticatorStore: ObservableObject {
         }
     }
 
+    func setLockEnabled(_ enabled: Bool) throws {
+        guard isVaultLoaded else { throw VaultError.notLoaded }
+        try secretStore.save(Vault(secrets: secretBase32Map, isLockEnabled: enabled))
+        isLockEnabled = enabled
+    }
+
     private func persist(accounts nextAccounts: [OTPAccount], secrets nextSecrets: [UUID: String]) throws {
         guard isVaultLoaded else { throw VaultError.notLoaded }
         // Save secrets to Keychain FIRST so metadata never references missing secrets.
-        try secretStore.replaceAllSecrets(nextSecrets)
+        try secretStore.save(Vault(secrets: nextSecrets, isLockEnabled: isLockEnabled))
         let sorted = sortAccounts(nextAccounts)
         try metadataStore.saveAccounts(sorted)
 

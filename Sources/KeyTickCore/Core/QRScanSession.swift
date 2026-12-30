@@ -44,7 +44,10 @@ public struct QRScanSession: Equatable, Sendable {
 
         if GoogleAuthMigrationDecoder.isMigrationURI(payload) {
             guard let batch = try? GoogleAuthMigrationDecoder.decodeBatch(uri: payload),
-                  !batch.entries.isEmpty else { return .unsupported }
+                  !batch.entries.isEmpty,
+                  // Real exports have a handful of parts; the numbers come straight from the code.
+                  (1...1000).contains(batch.batchSize),
+                  (0..<batch.batchSize).contains(batch.batchIndex) else { return .unsupported }
             var known = batches[batch.batchID] ?? Batch(size: batch.batchSize, scanned: [])
             guard known.scanned.insert(batch.batchIndex).inserted else { return .alreadyScanned }
             batches[batch.batchID] = known

@@ -103,10 +103,10 @@ final class CameraScannerModel: ObservableObject {
                 hint = nil
                 flash()
             case .unsupported:
-                hint = "Bu QR kod bir 2FA kodu değil."
+                hint = String(localized: "This QR code is not a 2FA code.")
             case .alreadyScanned:
                 if scan.totalParts > scan.scannedParts {
-                    hint = "Bu kod okundu. Telefonda “İleri”ye dokunup sıradaki kodu gösterin."
+                    hint = String(localized: "Already scanned. Tap “Next” on the phone and show the next code.")
                 }
             }
         }
@@ -144,7 +144,7 @@ final class CapturePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             queue: nil
         ) { [weak self] note in
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
-            self?.onStateChange?(error?.localizedDescription ?? "Kamera durdu.")
+            self?.onStateChange?(error?.localizedDescription ?? String(localized: "The camera stopped."))
         }
     }
 
@@ -159,7 +159,7 @@ final class CapturePipeline: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             do {
                 try configure(deviceID: deviceID)
                 if !session.isRunning { session.startRunning() }
-                onStateChange?(session.isRunning ? nil : "Kamera başlatılamadı.")
+                onStateChange?(session.isRunning ? nil : String(localized: "The camera could not be started."))
             } catch {
                 onStateChange?(error.localizedDescription)
             }

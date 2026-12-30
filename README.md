@@ -1,90 +1,70 @@
 # KeyTick
 
-macOS (**Sonoma 14.0+ / Sequoia / ve üzeri**) için SwiftUI ile geliştirilmiş ultra hafif, modern ve %100 çevrimdışı **Menü Çubuğu 2FA / TOTP** uygulaması.
+<p align="center"><img src="docs/banner.png" alt="KeyTick: your 2FA codes, one click away. A free, open-source menu bar app for Mac."></p>
 
-**AlpWare Studio** · `com.alpwarestudio.KeyTick` · © 2026
+A lightweight 2FA / TOTP authenticator that lives in the macOS menu bar. Native SwiftUI, no third-party libraries, no account, no cloud.
 
----
+[Türkçe](README.tr.md) · [Security](SECURITY.md) · [License: GPL-3.0](LICENSE)
 
-## Özellikler
+## Features
 
-- **Menü Çubuğu Tasarımı (`MenuBarExtra` · `.window`)**:
-  - Yarı saydam macOS yerel `.regularMaterial` arka plan ve sade tipografi.
-  - `LSUIElement = true` — Dock'ta yer kaplamaz, yalnızca menü çubuğunda yaşar.
-  - Pencere açıldığında üstteki hızlı arama çubuğuna **otomatik odaklanır**.
-- **Anlık Kod Erişimi & Klavye Kontrolü**:
-  - Her satırda servis monogramı, servis adı, alt hesap bilgisi, biçimlendirilmiş 6/7/8 haneli kod (`123 456`) ve sağda dairesel **30 saniyelik geri sayım göstergesi** (son 10 sn turuncu, son 5 sn kırmızı).
-  - Satıra tıklandığında (veya `Return` basıldığında) kodu panoya kopyalar, **`Kopyalandı`** geri bildirimi verir ve pencereyi otomatik kapatır.
-  - `↑` / `↓` ile seçim, `Esc` ile aramayı temizleme veya pencereyi kapatma, `⌘,` ile Ayarlar, `⌘Q` ile çıkış.
-- **macOS Keychain Güvenliği**:
-  - Tüm Base32 gizli anahtarları **yalnızca macOS Keychain** içerisinde saklanır (`com.alpwarestudio.KeyTick.vault`).
-  - Diskteki `accounts.json` dosyası (`0600` izinli) sadece gizli olmayan hesap metadatasını (servis adı, hesap adı, algoritma, hane, periyot, sabitleme sırası) tutar.
-  - Tek Keychain kasası mimarisi sayesinde tekrarlayan Keychain izin pencereleri oluşmaz ve 1 saniyelik geri sayım tick'leri Keychain'e asla dokunmaz.
-  - Kopyalanan kodlar `org.nspasteboard.ConcealedType` ve `TransientType` ile işaretlenir; isteğe bağlı olarak 30 saniye sonra panodan otomatik temizlenir.
-- **Toplu İçe Aktarma (Ayarlar → İçe Aktar)**:
-  - **QR Kod Görselleri** (`.png`, `.jpg`, `.heic`, `.tiff`, `.pdf`): Tek seferde birden fazla dosya seçme, sürükle-bırak veya panodaki ekran görüntüsünden doğrudan okuma (Apple Vision + CoreImage fallback).
-  - **Google Authenticator Aktarım Formatı**: `otpauth-migration://offline?data=...` için sıfır bağımlılıklı, saf Swift Protobuf wire-format çözücü.
-  - **Ente Auth Formatı**: Düz metin (`otpauth://totp/...` satırları) ve `.json` yedek dosyaları.
-  - Önizleme ekranında otomatik mükerrer (duplicate) tespiti, HOTP/desteklenmeyen kayıt bilgilendirmesi ve tek tıkla atomik toplu içe aktarma.
-- **Kamerayla QR Okuma**: Telefondaki QR kodu Mac kamerasına gösterin. Çok parçalı Google Authenticator aktarımları (`1/3`, `2/3`…) takip edilir ve bitince otomatik tamamlanır.
-- **Dışa Aktarma**: Google Authenticator uyumlu toplu QR, tek tek `otpauth://` QR, parolalı `.keytick` yedeği (PBKDF2 + AES-256-GCM; başlık, grup ve sıralama korunur) ve düz metin. Öncesinde Touch ID / Mac parolası istenir.
-- **Düzenleme**: Özel başlıklar, renkli gruplar, sürükle-bırak sıralama, A→Z / en yeni sıralama (geri alınabilir), çoklu seçimle toplu işlem.
-- **Menü çubuğu simgesi**: 2FA rozeti, kalkan veya anahtar (Ayarlar → Genel).
-- **Kriptografik Doğruluk**:
-  - Apple `CryptoKit` tabanlı RFC 6238 / RFC 4226 / RFC 4648 (`SHA-1`, `SHA-256`, `SHA-512`, `6/7/8` hane).
-  - Resmi RFC 6238 Appendix B test vektörleriyle doğrulanmıştır.
+- **Fast access:** open it with a global shortcut (⌃⌥K by default), type to search, press Return to copy.
+- **Easy import:** scan QR codes with your Mac's camera, straight from the screen, from images and PDFs, or from the clipboard. Multi-part Google Authenticator exports are followed automatically. KeyTick backups and Ente Auth files work too.
+- **Easy export:** Google Authenticator compatible QR codes, single QR codes for any app, encrypted backup or plain text.
+- **Organized:** custom titles, colored groups, pinning, drag and drop, and sorting.
+- **Private:** secret keys are stored in the macOS Keychain. Optional Touch ID lock. Copied codes are cleared from the clipboard.
+- **English and Turkish**, following your system language.
 
----
+## Screenshots
 
-## Proje Yapısı
+<p align="center"><img src="docs/panel.jpg" height="430" alt="KeyTick menu"> <img src="docs/accounts.jpg" height="430" alt="KeyTick accounts window with sample data"></p>
 
-```text
-KeyTick/
-├── Package.swift
-├── Resources/
-│   ├── Info.plist
-│   └── KeyTick.icns
-├── Sources/
-│   ├── KeyTickCore/              # Test edilebilir çekirdek motor
-│   │   ├── Core/                 # Base32, TOTP, OTPAuthURI, Google Migration, ImportParser, QRScanner, Clipboard
-│   │   ├── Storage/              # SecretStore, KeychainSecretStore, AccountRepository
-│   │   └── Store/                # AuthenticatorStore
-│   └── KeyTick/                  # macOS SwiftUI uygulaması
-│       ├── App/                  # KeyTickApp (@main)
-│       └── Views/                # MenuBarContentView, TokenRowView, CountdownRingView, Settings & Tabs
-├── Tests/
-│   └── KeyTickTests/             # Birim testler (RFC 6238, Base32, URI, Protobuf Migration, Parser, Store)
-└── scripts/
-    ├── generate-icon.swift       # Programatik macOS .icns üreticisi
-    └── build-app.sh              # Release build + KeyTick.app paketleme + ad-hoc codesign
-```
+## Requirements
 
----
+- Apple silicon Mac (Intel is not supported)
+- macOS 14 Sonoma or later. The Liquid Glass look needs macOS 26.
 
-## Derleme, Test ve Çalıştırma
+## Install
 
-Örnek verilerle, gerçek kasaya dokunmadan denemek için: `swift run KeyTick --demo --tab accounts` (yalnızca debug).
+Download the DMG from [Releases](https://github.com/mahmutaunal/KeyTick/releases), or use Homebrew:
 
-### Birim Testleri
 ```bash
-swift test
+brew tap mahmutaunal/keytick https://github.com/mahmutaunal/KeyTick
+brew install --cask keytick
 ```
 
-### `KeyTick.app` Oluşturma
+## Moving from Google Authenticator
+
+1. On the phone: **Menu → Transfer accounts → Export accounts**.
+2. In KeyTick: **Settings → Import → Open Camera**.
+3. Show the QR code to the camera. Tap **Next** on the phone if there are more.
+
+## Where is my data?
+
+| Data | Location |
+| --- | --- |
+| Secret keys | macOS Keychain, entry `com.alpwarestudio.KeyTick.vault` |
+| Names, groups, order | `~/Library/Application Support/com.alpwarestudio.KeyTick/` |
+
+Uninstalling the app does not delete them. Keep an encrypted backup: without one, losing this Mac means losing the keys.
+
+KeyTick goes online only to ask GitHub for the latest version number, and only when you press *Check Now* or turn on daily checks.
+
+## Building
+
+Needs Xcode 26 or later.
+
 ```bash
-chmod +x scripts/build-app.sh
-./scripts/build-app.sh
+swift test                          # unit tests
+./scripts/build-app.sh              # build/KeyTick.app, signed locally
+swift run KeyTick --demo            # sample data, never touches your real accounts
+./scripts/check-localization.sh     # every text must have a translation
 ```
 
-Uygulamayı başlatmak için:
-```bash
-open build/KeyTick.app
-```
+`KeyTickCore` holds the logic (TOTP, parsing, storage) and `KeyTick` the interface. Texts are written in English in the code; translations live in `Resources/<language>.lproj`.
 
-> Kalıcı kullanım ve "macOS açılışında başlat" (`SMAppService`) özelliği için `build/KeyTick.app` dosyasını `/Applications` klasörüne taşıyabilirsiniz.
+For a release, `scripts/build-dmg.sh` builds a DMG signed with your own Developer ID, and `scripts/update-cask.sh` updates the Homebrew file.
 
----
+## License
 
-## İmza & Lisans
-
-**AlpWare Studio** — © 2026 Tüm hakları saklıdır.
+Copyright © 2026 AlpWare Studio. KeyTick is free software under the [GNU General Public License v3.0](LICENSE).

@@ -118,4 +118,17 @@ final class GoogleAuthMigrationTests: XCTestCase {
         let uri = "otpauth-migration://offline?data=***invalid***"
         XCTAssertThrowsError(try GoogleAuthMigrationDecoder.decode(uri: uri))
     }
+
+    /// Two huge part counts used to overflow the total and crash the app.
+    func testAbsurdPartCountIsIgnored() {
+        var session = QRScanSession()
+        for id: UInt8 in [1, 2] {
+            let entry: [UInt8] = [0x0A, 5, 0x0A, 3, 1, 2, id]
+            let size = [0x18] + [UInt8](repeating: 0xFF, count: 8) + [0x7F]
+            let data = Data(entry + size + [0x28, id]).base64EncodedString()
+                .addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+            XCTAssertEqual(session.ingest("otpauth-migration://offline?data=\(data)"), .unsupported)
+        }
+        XCTAssertEqual(session.totalParts, 0)
+    }
 }

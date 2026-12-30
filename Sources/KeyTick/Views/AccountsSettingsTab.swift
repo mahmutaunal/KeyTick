@@ -25,7 +25,7 @@ struct AccountsSettingsTab: View {
 
     private struct Toast: Equatable {
         let message: String
-        /// Order to restore when the user taps "Geri Al".
+        /// Order to restore when the user taps "Undo".
         var undoOrder: [UUID]?
     }
 
@@ -33,6 +33,7 @@ struct AccountsSettingsTab: View {
 
     @ObservedObject var store: AuthenticatorStore
     @ObservedObject var navigation: AppNavigationState
+    @EnvironmentObject private var lock: AppLock
 
     @State private var searchText: String = ""
     @State private var showAddSheet: Bool = false
@@ -84,7 +85,7 @@ struct AccountsSettingsTab: View {
         .onAppear(perform: handleNavigationRequests)
         .onChange(of: navigation.openAddAccountOnAppear) { handleNavigationRequests() }
         .onChange(of: navigation.accountToEdit) { handleNavigationRequests() }
-        .sheet(isPresented: $showAddSheet) {
+        .sheet(isPresented: $showAddSheet.hidden(by: lock)) {
             AccountEditorSheet(mode: .add, groups: store.groups) { draft in
                 let account = try store.addAccount(
                     issuer: draft.issuer,
@@ -96,10 +97,10 @@ struct AccountsSettingsTab: View {
                     customTitle: draft.customTitle,
                     groupID: draft.groupID
                 )
-                showToast("\(account.displayTitle) eklendi")
+                showToast(String(localized: "\(account.displayTitle) added"))
             }
         }
-        .sheet(item: $editingAccount) { account in
+        .sheet(item: $editingAccount.hidden(by: lock)) { account in
             AccountEditorSheet(mode: .edit(account), groups: store.groups) { draft in
                 var updated = account
                 updated.customTitle = OTPAccount.normalizedTitle(draft.customTitle)
@@ -113,10 +114,10 @@ struct AccountsSettingsTab: View {
                     updated,
                     newSecretBase32: draft.secretBase32.isEmpty ? nil : draft.secretBase32
                 )
-                showToast("Değişiklikler kaydedildi")
+                showToast(String(localized: "Changes saved"))
             }
         }
-        .sheet(item: $groupEditor) { editor in
+        .sheet(item: $groupEditor.hidden(by: lock)) { editor in
             switch editor {
             case .create(let ids):
                 GroupEditorSheet(group: nil, suggestedColor: store.groups.count) { name, color in
@@ -125,7 +126,7 @@ struct AccountsSettingsTab: View {
                         store.assignGroup(group.id, to: ids)
                         endSelection()
                     }
-                    showToast("“\(group.name)” grubu hazır")
+                    showToast(String(localized: "Group “\(group.name)” is ready"))
                 }
             case .edit(let group):
                 GroupEditorSheet(group: group) { name, color in
@@ -137,29 +138,29 @@ struct AccountsSettingsTab: View {
             }
         }
         .confirmationDialog(
-            pendingDeletion.count == 1 ? "Hesap silinsin mi?" : "\(pendingDeletion.count) hesap silinsin mi?",
-            isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } })
+            pendingDeletion.count == 1 ? String(localized: "Delete account?") : String(localized: "Delete \(pendingDeletion.count) accounts?"),
+            isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } }).hidden(by: lock)
         ) {
-            Button("Sil", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 let count = pendingDeletion.count
                 store.deleteAccounts(pendingDeletion)
                 pendingDeletion = []
                 endSelection()
-                if store.lastErrorMessage == nil { showToast("\(count) hesap silindi") }
+                if store.lastErrorMessage == nil { showToast(String(localized: "\(accountCountText(count)) deleted")) }
             }
-            Button("Vazgeç", role: .cancel) { pendingDeletion = [] }
+            Button("Cancel", role: .cancel) { pendingDeletion = [] }
         } message: {
-            Text("\(titles(of: pendingDeletion)) ve Keychain'deki gizli anahtarları kalıcı olarak silinecek.")
+            Text("\(titles(of: pendingDeletion)) and the secret keys in Keychain will be permanently deleted.")
         }
         .confirmationDialog(
-            "Grup silinsin mi?",
-            isPresented: Binding(get: { groupPendingDeletion != nil }, set: { if !$0 { groupPendingDeletion = nil } }),
+            "Delete group?",
+            isPresented: Binding(get: { groupPendingDeletion != nil }, set: { if !$0 { groupPendingDeletion = nil } }).hidden(by: lock),
             presenting: groupPendingDeletion
         ) { group in
-            Button("Grubu Sil", role: .destructive) { store.deleteGroup(group) }
-            Button("Vazgeç", role: .cancel) {}
+            Button("Delete Group", role: .destructive) { store.deleteGroup(group) }
+            Button("Cancel", role: .cancel) {}
         } message: { group in
-            Text("“\(group.name)” silinir, içindeki hesaplar korunur ve “Diğer” bölümüne taşınır.")
+            Text("“\(group.name)” will be deleted. Its accounts are kept and move to “Other”.")
         }
     }
 
@@ -168,9 +169,9 @@ struct AccountsSettingsTab: View {
     private var header: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Hesaplar")
+                Text("Accounts")
                     .font(.title2.weight(.bold))
-                Text("\(store.accounts.count) hesap · Sıralamak veya gruplamak için sürükleyin")
+                Text("\(accountCountText(store.accounts.count)) · Drag to sort or group")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -178,14 +179,14 @@ struct AccountsSettingsTab: View {
             Button {
                 groupEditor = .create(assigning: [])
             } label: {
-                Label("Yeni Grup", systemImage: "folder.badge.plus")
+                Label("New Group", systemImage: "folder.badge.plus")
             }
             .liquidGlassButton()
 
             Button {
                 showAddSheet = true
             } label: {
-                Label("Yeni Hesap", systemImage: "plus")
+                Label("New Account", systemImage: "plus")
             }
             .liquidGlassButton(prominent: true)
         }
@@ -199,7 +200,7 @@ struct AccountsSettingsTab: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
-                TextField("Başlık, servis veya grup ara…", text: $searchText)
+                TextField("Search title, service or group…", text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                 if !searchText.isEmpty {
@@ -210,23 +211,23 @@ struct AccountsSettingsTab: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Aramayı temizle")
+                    .help("Clear search")
                 }
             }
             .padding(.horizontal, 13)
             .padding(.vertical, 8.5)
-            .liquidGlass(in: Capsule(), variant: .regular, interactive: true, rimHighlight: 0.22)
+            .liquidGlass(in: Capsule())
 
             Menu {
-                Button("Ada göre (A → Z)") { sort(by: .title, message: "Ada göre sıralandı") }
-                Button("En yeni üstte") { sort(by: .newestFirst, message: "En yeniler üste alındı") }
+                Button("By Name (A → Z)") { sort(by: .title, message: String(localized: "Sorted by name")) }
+                Button("Newest First") { sort(by: .newestFirst, message: String(localized: "Newest accounts moved to the top")) }
             } label: {
-                Label("Sırala", systemImage: "arrow.up.arrow.down")
+                Label("Sort", systemImage: "arrow.up.arrow.down")
             }
             .fixedSize()
             .disabled(store.accounts.count < 2)
 
-            Button(isSelecting ? "Bitti" : "Seç") {
+            Button(isSelecting ? String(localized: "Done") : String(localized: "Select")) {
                 if isSelecting {
                     endSelection()
                 } else {
@@ -235,7 +236,7 @@ struct AccountsSettingsTab: View {
             }
             .liquidGlassButton()
             .disabled(store.accounts.isEmpty)
-            .help("Birden fazla hesabı birlikte düzenle")
+            .help("Edit several accounts at once")
         }
         .padding(.horizontal, 20)
     }
@@ -283,7 +284,7 @@ struct AccountsSettingsTab: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Grup seçenekleri")
+                .help("Group options")
             }
         }
         .padding(.horizontal, 6)
@@ -298,18 +299,18 @@ struct AccountsSettingsTab: View {
 
     @ViewBuilder
     private func groupActions(_ group: OTPGroup) -> some View {
-        Button("Adı ve Rengi Düzenle…") { groupEditor = .edit(group) }
-        Button("Grubu Yukarı Taşı") { store.moveGroup(group, by: -1) }
+        Button("Edit Name and Color…") { groupEditor = .edit(group) }
+        Button("Move Group Up") { store.moveGroup(group, by: -1) }
             .disabled(store.groups.first?.id == group.id)
-        Button("Grubu Aşağı Taşı") { store.moveGroup(group, by: 1) }
+        Button("Move Group Down") { store.moveGroup(group, by: 1) }
             .disabled(store.groups.last?.id == group.id)
         Divider()
-        Button("Grubu Sil…", role: .destructive) { groupPendingDeletion = group }
+        Button("Delete Group…", role: .destructive) { groupPendingDeletion = group }
     }
 
     private func emptyGroupPlaceholder(_ section: AccountSection) -> some View {
         let isTargeted = dropTarget?.section == section.kind
-        return Text("Hesapları buraya sürükleyin")
+        return Text("Drag accounts here")
             .font(.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
@@ -435,7 +436,7 @@ struct AccountsSettingsTab: View {
                         .background(Capsule().fill(AccentPalette.color(group.colorIndex).opacity(0.14)))
                 }
                 if !store.hasSecret(for: account) {
-                    Text("Anahtar Eksik")
+                    Text("Missing Key")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.red)
                         .padding(.horizontal, 7)
@@ -451,7 +452,7 @@ struct AccountsSettingsTab: View {
                 }
                 // Only worth showing when it differs from what practically every service uses.
                 if account.algorithm != .sha1 || account.digits != 6 || account.period != 30 {
-                    Text("\(account.algorithm.displayName) · \(account.digits) hane · \(account.period) sn")
+                    Text("\(account.algorithm.displayName) · \(account.digits) digits · \(account.period) s")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -462,15 +463,15 @@ struct AccountsSettingsTab: View {
 
     private func cardActions(_ account: OTPAccount) -> some View {
         HStack(spacing: 2) {
-            iconButton("doc.on.doc", help: "Kodu kopyala") {
+            iconButton("doc.on.doc", help: String(localized: "Copy code")) {
                 if store.copyCode(for: account) != nil {
-                    showToast("\(account.displayTitle) kodu kopyalandı")
+                    showToast(String(localized: "\(account.displayTitle) code copied"))
                 }
             }
-            iconButton(account.isPinned ? "pin.slash" : "pin", help: account.isPinned ? "Sabitlemeyi kaldır" : "Üste sabitle") {
+            iconButton(account.isPinned ? "pin.slash" : "pin", help: account.isPinned ? String(localized: "Unpin") : String(localized: "Pin to top")) {
                 store.togglePin(account)
             }
-            iconButton("pencil", help: "Düzenle") { editingAccount = account }
+            iconButton("pencil", help: String(localized: "Edit")) { editingAccount = account }
             Menu {
                 accountMenu(account)
             } label: {
@@ -481,7 +482,7 @@ struct AccountsSettingsTab: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Diğer işlemler")
+            .help("More actions")
         }
         .foregroundStyle(.secondary)
     }
@@ -499,29 +500,29 @@ struct AccountsSettingsTab: View {
 
     @ViewBuilder
     private func accountMenu(_ account: OTPAccount) -> some View {
-        Button("Düzenle…") { editingAccount = account }
+        Button("Edit…") { editingAccount = account }
         GroupAssignmentMenu(store: store, accountIDs: [account.id], currentGroupID: account.groupID) {
             groupEditor = .create(assigning: [account.id])
         }
-        Button(account.isPinned ? "Sabitlemeyi Kaldır" : "Üste Sabitle") { store.togglePin(account) }
+        Button(account.isPinned ? String(localized: "Unpin") : String(localized: "Pin to Top")) { store.togglePin(account) }
         Divider()
-        Button("Yukarı Taşı") { store.moveAccount(account, by: -1) }
+        Button("Move Up") { store.moveAccount(account, by: -1) }
             .disabled(!store.canMove(account, by: -1))
-        Button("Aşağı Taşı") { store.moveAccount(account, by: 1) }
+        Button("Move Down") { store.moveAccount(account, by: 1) }
             .disabled(!store.canMove(account, by: 1))
         Divider()
-        Button("Dışa Aktar…") { export([account.id]) }
-        Button("Sil…", role: .destructive) { pendingDeletion = [account.id] }
+        Button("Export…") { export([account.id]) }
+        Button("Delete…", role: .destructive) { pendingDeletion = [account.id] }
     }
 
     // MARK: - Bulk selection
 
     private var selectionBar: some View {
         HStack(spacing: 8) {
-            Button(selection.count == store.accounts.count ? "Seçimi Temizle" : "Tümünü Seç") {
+            Button(selection.count == store.accounts.count ? String(localized: "Deselect All") : String(localized: "Select All")) {
                 selection = selection.count == store.accounts.count ? [] : Set(store.accounts.map(\.id))
             }
-            Text("\(selection.count) seçili")
+            Text("\(selection.count) selected")
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
             Spacer()
@@ -530,16 +531,16 @@ struct AccountsSettingsTab: View {
                     groupEditor = .create(assigning: selection)
                 }
                 .fixedSize()
-                Button("Sabitle") { store.setPinned(true, for: selection) }
-                Button("Dışa Aktar…") { export(selection) }
-                Button("Sil…", role: .destructive) { pendingDeletion = selection }
+                Button("Pin") { store.setPinned(true, for: selection) }
+                Button("Export…") { export(selection) }
+                Button("Delete…", role: .destructive) { pendingDeletion = selection }
             }
             .disabled(selection.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.regularMaterial, in: Capsule())
-        .liquidGlass(in: Capsule(), variant: .regular, rimHighlight: 0.3)
+        .liquidGlass(in: Capsule())
         .padding(.horizontal, 20)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -558,7 +559,7 @@ struct AccountsSettingsTab: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 28))
                 .foregroundStyle(.secondary)
-            Text("“\(searchText)” ile eşleşen hesap bulunamadı.")
+            Text("No accounts match “\(searchText)”.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -572,7 +573,7 @@ struct AccountsSettingsTab: View {
                 .foregroundStyle(.orange)
             Text(message).font(.callout)
             Spacer()
-            Button(store.isVaultLoaded ? "Kapat" : "Tekrar Dene") {
+            Button(store.isVaultLoaded ? String(localized: "Dismiss") : String(localized: "Try Again")) {
                 if store.isVaultLoaded {
                     store.lastErrorMessage = nil
                 } else {
@@ -594,15 +595,13 @@ struct AccountsSettingsTab: View {
                 .frame(width: 68, height: 68)
                 .liquidGlass(
                     in: Circle(),
-                    variant: .regular,
-                    tint: Color.accentColor.opacity(0.14),
-                    rimHighlight: 0.35
+                    tint: Color.accentColor.opacity(0.14)
                 )
 
             VStack(spacing: 4) {
-                Text("Henüz hesap eklenmedi")
+                Text("No accounts yet")
                     .font(.headline)
-                Text("Google Authenticator'daki aktarım QR kodunu kameraya gösterin veya hesabı elle ekleyin.")
+                Text("Show the Google Authenticator export QR code to the camera, or add an account manually.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -611,26 +610,22 @@ struct AccountsSettingsTab: View {
 
             LiquidGlassContainer(spacing: 10) {
                 HStack(spacing: 10) {
-                    Button("Kamerayla Tara") {
+                    Button("Scan with Camera") {
                         navigation.openCameraOnAppear = true
                         navigation.selectedSettingsTab = .import
                     }
                     .liquidGlassButton(prominent: true)
 
-                    Button("Elle Ekle") {
+                    Button("Add Manually") {
                         showAddSheet = true
                     }
-                    .liquidGlassButton(prominent: false)
+                    .liquidGlassButton()
                 }
             }
         }
         .padding(36)
         .frame(maxWidth: .infinity)
-        .liquidGlass(
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous),
-            variant: .clear,
-            rimHighlight: 0.22
-        )
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -643,7 +638,7 @@ struct AccountsSettingsTab: View {
             Text(toast.message)
                 .font(.callout.weight(.semibold))
             if let order = toast.undoOrder {
-                Button("Geri Al") {
+                Button("Undo") {
                     store.restoreOrder(order)
                     withAnimation { self.toast = nil }
                 }
@@ -652,7 +647,7 @@ struct AccountsSettingsTab: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .liquidGlass(in: Capsule(), variant: .regular, tint: Color.green.opacity(0.18), rimHighlight: 0.35)
+        .liquidGlass(in: Capsule(), tint: Color.green.opacity(0.18))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -683,7 +678,7 @@ struct AccountsSettingsTab: View {
     private func titles(of ids: Set<UUID>) -> String {
         let names = store.accounts.filter { ids.contains($0.id) }.map { "“\($0.displayTitle)”" }
         guard names.count > 3 else { return names.joined(separator: ", ") }
-        return names.prefix(3).joined(separator: ", ") + " ve \(names.count - 3) hesap daha"
+        return names.prefix(3).joined(separator: ", ") + String(localized: " and \(names.count - 3) more")
     }
 
     private func showToast(_ message: String, undoOrder: [UUID]? = nil) {

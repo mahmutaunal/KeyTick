@@ -33,31 +33,31 @@ struct BackupPasswordSheet: View {
 
     private var hint: String? {
         guard isCreating else { return nil }
-        if password.count < 8 { return "En az 8 karakter kullanın." }
-        if password != confirmation { return "Parolalar eşleşmiyor." }
+        if password.count < 8 { return String(localized: "Use at least 8 characters.") }
+        if password != confirmation { return String(localized: "Passwords do not match.") }
         return nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(isCreating ? "Yedek Parolası Belirle" : "Yedeğin Kilidini Aç")
+            Text(isCreating ? String(localized: "Set Backup Password") : String(localized: "Unlock Backup"))
                 .font(.title3.weight(.bold))
             Group {
                 switch mode {
                 case .create:
-                    Text("Yedek bu parolayla şifrelenir. Parolayı unutursanız yedek açılamaz.")
+                    Text("The backup is encrypted with this password. If you forget it, the backup cannot be opened.")
                 case .open(let filename):
-                    Text("“\(filename)” için belirlediğiniz parolayı girin.")
+                    Text("Enter the password you set for “\(filename)”.")
                 }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-            SecureField("Parola", text: $password)
+            SecureField("Password", text: $password)
                 .textFieldStyle(.roundedBorder)
             if isCreating {
-                SecureField("Parola (tekrar)", text: $confirmation)
+                SecureField("Password (again)", text: $confirmation)
                     .textFieldStyle(.roundedBorder)
             }
 
@@ -69,10 +69,10 @@ struct BackupPasswordSheet: View {
 
             HStack {
                 Spacer()
-                Button("Vazgeç") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .liquidGlassButton()
                     .keyboardShortcut(.cancelAction)
-                Button(isCreating ? "Yedekle…" : "Aç") { submit() }
+                Button(isCreating ? String(localized: "Back Up…") : String(localized: "Open")) { submit() }
                     .liquidGlassButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSubmit)

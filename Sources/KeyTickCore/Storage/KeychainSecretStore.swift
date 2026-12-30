@@ -20,14 +20,14 @@ public enum KeychainError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .encodingFailed:
-            return "Gizli anahtar verisi kodlanamadı."
+            return String(localized: "The secret keys could not be encoded.")
         case .decodingFailed:
-            return "Keychain'deki gizli anahtar verisi çözümlenemedi."
+            return String(localized: "The secret keys in Keychain could not be read.")
         case .unexpectedStatus(let status):
             if let message = SecCopyErrorMessageString(status, nil) as String? {
-                return "Keychain hatası (\(status)): \(message)"
+                return String(localized: "Keychain error (\(String(status))): \(message)")
             }
-            return "Keychain hatası (\(status))."
+            return String(localized: "Keychain error (\(String(status))).")
         }
     }
 }
@@ -44,7 +44,10 @@ public struct KeychainSecretStore: SecretStore {
         self.account = account
     }
 
-    public func loadAllSecrets() throws -> [UUID: String] {
+    /// Sits beside the account IDs; versions before 1.2.0 skip it.
+    private static let lockKey = "lock"
+
+    public func load() throws -> Vault {
         var query = baseQuery()
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -53,7 +56,7 @@ public struct KeychainSecretStore: SecretStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
 
         if status == errSecItemNotFound {
-            return [:]
+            return Vault()
         }
         guard status == errSecSuccess else {
             throw KeychainError.unexpectedStatus(status)
@@ -66,23 +69,21 @@ public struct KeychainSecretStore: SecretStore {
             throw KeychainError.decodingFailed
         }
 
-        var decoded: [UUID: String] = [:]
-        decoded.reserveCapacity(rawMap.count)
+        var vault = Vault(isLockEnabled: rawMap[Self.lockKey] != nil)
         for (key, value) in rawMap {
-            if let uuid = UUID(uuidString: key) {
-                decoded[uuid] = value
-            }
+            if let id = UUID(uuidString: key) { vault.secrets[id] = value }
         }
-        return decoded
+        return vault
     }
 
-    public func replaceAllSecrets(_ secrets: [UUID: String]) throws {
-        if secrets.isEmpty {
-            try deleteAllSecrets()
+    public func save(_ vault: Vault) throws {
+        if vault == Vault() {
+            try delete()
             return
         }
 
-        let stringMap = Dictionary(uniqueKeysWithValues: secrets.map { ($0.key.uuidString, $0.value) })
+        var stringMap = Dictionary(uniqueKeysWithValues: vault.secrets.map { ($0.key.uuidString, $0.value) })
+        if vault.isLockEnabled { stringMap[Self.lockKey] = "on" }
         guard let data = try? JSONEncoder().encode(stringMap) else {
             throw KeychainError.encodingFailed
         }
@@ -104,7 +105,7 @@ public struct KeychainSecretStore: SecretStore {
         var addQuery = baseQuery()
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrLabel as String] = "KeyTick 2FA Vault (AlpWare Studio)"
-        addQuery[kSecAttrDescription as String] = "KeyTick TOTP gizli anahtarları"
+        addQuery[kSecAttrDescription as String] = "KeyTick TOTP secret keys"
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         addQuery[kSecAttrSynchronizable as String] = kCFBooleanFalse
 
@@ -114,7 +115,7 @@ public struct KeychainSecretStore: SecretStore {
         }
     }
 
-    public func deleteAllSecrets() throws {
+    public func delete() throws {
         let status = SecItemDelete(baseQuery() as CFDictionary)
         if status == errSecSuccess || status == errSecItemNotFound {
             return
