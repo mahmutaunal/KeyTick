@@ -51,10 +51,28 @@ struct MenuBarContentView: View {
         sections.filter { !isCollapsed($0) }.flatMap(\.accounts)
     }
 
+    /// Depends on the accounts alone, never on the search or on collapsed groups: macOS doesn't
+    /// shrink an open `MenuBarExtra` window with its content, it leaves the content floating in
+    /// the middle. Empty vaults have nothing to search and keep their natural height.
+    private var panelHeight: CGFloat? {
+        guard !store.accounts.isEmpty else { return nil }
+        let all = store.sections(query: "")
+        let headers = showsHeaders(all) ? CGFloat(all.count) * 29 : 0
+        let list = CGFloat(store.accounts.count) * 60 + headers + 10
+        let searchAndFooter: CGFloat = 103
+        return max(240, searchAndFooter + min(list, 440))
+    }
+
+    /// A lone "Accounts" section needs no heading.
+    private func showsHeaders(_ sections: [AccountSection]) -> Bool {
+        sections.count > 1 || sections.first?.kind != .ungrouped
+    }
+
     var body: some View {
         Group {
             if lock.isLocked {
                 LockView(lock: lock, onUnlock: unlock)
+                    .frame(maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
                     searchHeader
@@ -75,7 +93,7 @@ struct MenuBarContentView: View {
                 }
             }
         }
-        .frame(width: 358)
+        .frame(width: 358, height: panelHeight)
         .popoverBackdrop()
         .background(
             WindowObserver(
@@ -196,11 +214,8 @@ struct MenuBarContentView: View {
     private var accountList: some View {
         let items = filteredAccounts
         let sections = self.sections
-        // A lone "Hesaplar" section needs no heading.
-        let showsHeaders = sections.count > 1 || sections.first?.kind != .ungrouped
+        let showsHeaders = showsHeaders(sections)
         let selectedID = items.indices.contains(selectedIndex) ? items[selectedIndex].id : nil
-        let estimatedHeight = CGFloat(items.count) * 60.0 + (showsHeaders ? CGFloat(sections.count) * 29.0 : 0) + 10.0
-        let listHeight = min(max(estimatedHeight, 68), 440)
 
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
@@ -236,7 +251,6 @@ struct MenuBarContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
             }
-            .frame(height: listHeight)
             .onChange(of: selectedIndex, initial: false) { _, newIndex in
                 if newIndex >= 0 && newIndex < items.count {
                     withAnimation(.easeOut(duration: 0.14)) {
@@ -365,8 +379,7 @@ struct MenuBarContentView: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 28)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

@@ -1,6 +1,6 @@
 cask "keytick" do
-  version "1.2.0"
-  sha256 "aadf45126bfda1c684b9c53137bfa0d7c342e1254cd641c8b23d46fc7ad8fd23"
+  version "1.2.1"
+  sha256 "1f2b11654ffbcd4a5cf3c0f57a9353d1f94601f466bb1853ab29179a6da45937"
 
   url "https://github.com/mahmutaunal/KeyTick/releases/download/v#{version}/KeyTick-#{version}.dmg"
   name "KeyTick"
